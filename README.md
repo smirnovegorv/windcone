@@ -3,31 +3,92 @@
 Self-hosted global weather forecasts on your own GPU.
 
 Windcone downloads an open AI weather model, fetches the latest initial conditions,
-runs a global forecast and serves it as a small web page with a map.
+runs a global forecast and serves it as a small web page.
 
 ## Quick start
 
 ```bash
-cp .env.example .env        # optional
-docker compose up -d
+pip install -e ".[engines]"
+
+windcone init --model aurora-1.5-6h    # 4.8 GB of weights, resumable
+windcone run  --model aurora-1.5-6h --days 1
+windcone serve                          # API on :8000
+```
+
+With Docker:
+
+```bash
+docker compose up -d --build
 open http://localhost:8080
 ```
 
-## Without Docker
+## Downloading weights
 
 ```bash
-pip install -e ".[engines]"
-windcone models                       # list available engines
-windcone run --model persistence --days 1
-windcone serve                        # API on :8000
+windcone init --model aurora-1.5-6h
 ```
+
+```
+windcone init — aurora-1.5-6h
+  модель     Aurora 1.5, 0.25 deg, 6-hourly (Microsoft Research).
+  источник   microsoft/aurora @ c1712147
+  папка      /home/you/.local/share/windcone/weights/aurora
+
+• всего 4,8 ГБ в 2 файлах
+✓ aurora-0.25-v1.5.ckpt  4,7 ГБ  уже скачан
+• aurora-0.25-v1.5-static.pickle  142,6 МБ
+  ████████████░░░░░░░░░░░░░░  47.1%  67,2 МБ / 142,6 МБ  6,3 МБ/с  осталось 0:12
+✓ aurora-0.25-v1.5-static.pickle — сумма совпала
+
+✓ готово: aurora-1.5-6h
+  дальше: windcone run --model aurora-1.5-6h
+```
+
+What it does:
+
+- reads file sizes and SHA-256 from the Hugging Face API for a **pinned revision**;
+- downloads into `<file>.part`, so an interrupted run continues where it stopped;
+- verifies every checksum and deletes a corrupted file;
+- refuses to start if there is not enough disk space;
+- colours messages, and prints 10 % steps when output is not a terminal.
+
+Flags: `--dry-run` (show the plan, download nothing), `--verify` (check checksums
+only), `--force` (re-download).
+
+## CLI
+
+| Command | What it does |
+|---|---|
+| `windcone models` | list engines and whether their weights are present |
+| `windcone init --model ...` | download and verify weights |
+| `windcone run --model ... --days N` | run one forecast into `data/runs/` |
+| `windcone serve` | start the HTTP API |
+| `windcone runs` | list stored runs |
+
+## API
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /health` | status + GPU info |
+| `GET /v1/models` | available engines |
+| `POST /v1/jobs` | `{model_id, days, source}` → job |
+| `GET /v1/jobs/{id}` | state, stage, progress |
+| `GET /v1/runs` | stored runs |
+| `GET /v1/runs/{id}/point?lat&lon` | time series at a point |
+| `GET /v1/runs/{id}/artifact` | NetCDF download |
+
+## Status
+
+Working: the service skeleton, the engine registry, job pipeline, storage,
+API, weights downloader, web page. Next: real initial conditions (ECMWF IFS open
+data / NOAA GFS), then the map layer.
 
 ## What it is not
 
-Windcone does not replace official forecasts. It is an experiment: a global
-AI forecast running on a consumer GPU.
+Windcone does not replace official forecasts. It is an experiment: a global AI
+forecast running on a consumer GPU.
 
 ## License
 
-MIT for this project. Model weights are distributed by their authors under
-their own terms - see `NOTICE.md`.
+MIT. Model weights are distributed by their authors under their own terms —
+see [NOTICE.md](NOTICE.md).

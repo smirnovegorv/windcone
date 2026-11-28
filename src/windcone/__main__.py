@@ -8,14 +8,30 @@ from datetime import datetime, timezone
 
 from . import store
 from .config import Settings
-from .models import REGISTRY
+from .models import REGISTRY, get_spec
 from .runner import JobSpec, run_forecast
 
 
 def _cmd_models(_: argparse.Namespace) -> None:
+    settings = Settings.from_env()
     for spec in REGISTRY.values():
-        print(f"{spec.model_id:<16} шаг {spec.step_hours:>2} ч | до {spec.max_days} сут | "
-              f"{spec.description}")
+        if spec.weights is None:
+            state = "без весов"
+        else:
+            target = settings.weights_dir / spec.weights_dir_name
+            state = "веса есть" if target.exists() and any(target.glob("*.ckpt")) else "нужен init"
+        print(f"{spec.model_id:<16} шаг {spec.step_hours:>2} ч | до {spec.max_days:>2} сут | "
+              f"{state:<10} | {spec.description}")
+
+
+def _cmd_init(args: argparse.Namespace) -> None:
+    from .weights import init_model
+
+    settings = Settings.from_env()
+    settings.ensure_dirs()
+    code = init_model(get_spec(args.model), settings, force=args.force,
+                      dry_run=args.dry_run, verify_only=args.verify)
+    raise SystemExit(code)
 
 
 def _cmd_run(args: argparse.Namespace) -> None:
@@ -49,6 +65,13 @@ def main(argv: list[str] | None = None) -> None:
     sub = parser.add_subparsers(dest="command", required=True)
 
     sub.add_parser("models", help="list engines").set_defaults(func=_cmd_models)
+
+    init = sub.add_parser("init", help="download model weights")
+    init.add_argument("--model", default="aurora-1.5-6h")
+    init.add_argument("--force", action="store_true", help="re-download even if present")
+    init.add_argument("--dry-run", action="store_true", help="show the plan, download nothing")
+    init.add_argument("--verify", action="store_true", help="only check checksums")
+    init.set_defaults(func=_cmd_init)
 
     run = sub.add_parser("run", help="run one forecast")
     run.add_argument("--model", default="persistence")

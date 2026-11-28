@@ -18,6 +18,15 @@ class ModelNotReady(RuntimeError):
 
 
 @dataclass(frozen=True)
+class WeightsSpec:
+    """Where a model's weights live and how to download them."""
+
+    repo: str
+    revision: str
+    files: tuple[str, ...]
+
+
+@dataclass(frozen=True)
 class ModelSpec:
     model_id: str
     cls: str
@@ -25,7 +34,8 @@ class ModelSpec:
     max_days: int
     description: str
     extra: str | None = None
-    weights: str | None = None
+    weights: WeightsSpec | None = None
+    weights_dir_name: str = "aurora"
     variables: tuple[str, ...] | None = None
 
     def as_dict(self) -> dict[str, Any]:
@@ -35,7 +45,15 @@ class ModelSpec:
             "max_days": self.max_days,
             "description": self.description,
             "requires_download": self.weights is not None,
+            "weights_repo": self.weights.repo if self.weights else None,
         }
+
+
+AURORA_WEIGHTS = WeightsSpec(
+    repo="microsoft/aurora",
+    revision="c171214768997594e1a3fc6b8d9bbb489e9d21ab",
+    files=("aurora-0.25-v1.5.ckpt", "aurora-0.25-v1.5-static.pickle"),
+)
 
 
 REGISTRY: dict[str, ModelSpec] = {
@@ -54,7 +72,8 @@ REGISTRY: dict[str, ModelSpec] = {
         max_days=10,
         description="Aurora 1.5, 0.25 deg, 6-hourly (Microsoft Research).",
         extra="aurora",
-        weights="aurora",
+        weights=AURORA_WEIGHTS,
+        weights_dir_name="aurora",
     ),
 }
 
@@ -83,8 +102,8 @@ def load_model(model_id: str, weights_dir: str, device: str = "cuda") -> Any:
     from earth2studio.models.auto import Package
     from earth2studio.models.px import Aurora1p5_6h
 
-    path = Path(weights_dir) / spec.weights
-    if not path.exists() or not any(path.iterdir()):
+    path = Path(weights_dir) / spec.weights_dir_name
+    if not path.exists() or not any(path.glob("*.ckpt")):
         raise ModelNotReady(
             f"weights for {model_id} are missing in {path}; run `windcone init --model {model_id}`"
         )
