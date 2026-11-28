@@ -1,11 +1,11 @@
-services:
+﻿services:
   app:
     build:
       context: .
       dockerfile: Dockerfile.engine
       args:
         BASE: windcone-base:local
-        EXTRAS: aurora
+        EXTRAS: aurora,data
     image: windcone-engine:local
     gpus: all
     environment:

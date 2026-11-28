@@ -1,4 +1,4 @@
-[project]
+﻿[project]
 name = "windcone"
 version = "0.1.0"
 description = "Self-hosted global weather forecasts on your own GPU"
@@ -15,7 +15,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-engines = ["earth2studio[aurora]"]
+engines = ["earth2studio[aurora,data]"]
 dev = ["pytest"]
 
 [project.scripts]

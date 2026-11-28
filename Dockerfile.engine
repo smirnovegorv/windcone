@@ -1,11 +1,11 @@
-# Forecast engine image. EXTRAS selects the Earth2Studio model family:
+﻿# Forecast engine image. EXTRAS selects the Earth2Studio model family:
 #   aurora  - Aurora 1.5 (default)
 #   onnx    - Pangu, FuXi, FengWu
 #   graphcast, aifs, ...
 ARG BASE=windcone-base:local
 FROM ${BASE}
 
-ARG EXTRAS=aurora
+ARG EXTRAS=aurora,data
 
 WORKDIR /app
 COPY pyproject.toml README.md ./
