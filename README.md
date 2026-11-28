@@ -7,17 +7,98 @@ button, real ECMWF initial conditions.
 
 ![windcone map](assets/map.png)
 
-## Quick start
+---
 
-Linux or WSL2 with an NVIDIA GPU. Three commands:
+# Quick start
+
+Two paths, both work end to end: **Docker** (nothing to install) or a **local
+virtual environment** (faster to hack on). Needs an NVIDIA GPU with 16 GB and
+about 15 GB of free disk.
+
+## Linux
+
+### Docker
 
 ```bash
-git clone https://github.com/smirnovegorv/windcone && cd windcone
-./scripts/setup.sh     # creates .venv, installs everything (~6 GB, a few minutes)
-./scripts/check.sh     # 16 tests, offline forecast, API, map tile
+git clone https://github.com/smirnovegorv/windcone.git && cd windcone
+make docker
+docker compose run --rm app windcone init --model aurora-1.5-6h
+docker compose up -d
 ```
 
-If the last line says `проверка пройдена`, everything works.
+Open <http://localhost:8080>.
+
+### Local
+
+```bash
+git clone https://github.com/smirnovegorv/windcone.git && cd windcone
+./scripts/setup.sh
+./scripts/check.sh
+source .venv/bin/activate
+windcone init --model aurora-1.5-6h
+windcone run  --model aurora-1.5-6h --days 1 --source ifs
+windcone serve
+```
+
+Open <http://localhost:8000>.
+
+## Windows (WSL2)
+
+Everything runs inside WSL: Windows provides the GPU driver, Docker Desktop and
+the browser. Open a WSL terminal (`wsl` in PowerShell) and follow the Linux
+commands. Prerequisites:
+
+- Windows 11 and a recent NVIDIA driver;
+- WSL2 with Ubuntu (`wsl --install -d Ubuntu`);
+- Docker Desktop, running, for the Docker path.
+
+Check the GPU is visible before starting:
+
+```bash
+nvidia-smi
+docker run --rm --gpus all nvidia/cuda:12.8.1-base-ubuntu24.04 nvidia-smi
+```
+
+### Docker
+
+```bash
+cd ~
+git clone https://github.com/smirnovegorv/windcone.git && cd windcone
+make docker
+docker compose run --rm app windcone init --model aurora-1.5-6h
+docker compose up -d
+```
+
+Open <http://localhost:8080>.
+
+### Local
+
+```bash
+cd ~
+git clone https://github.com/smirnovegorv/windcone.git && cd windcone
+./scripts/setup.sh
+./scripts/check.sh
+source .venv/bin/activate
+windcone init --model aurora-1.5-6h
+windcone run  --model aurora-1.5-6h --days 1 --source ifs
+windcone serve
+```
+
+Open <http://localhost:8000>.
+
+### Windows specifics
+
+| Thing | Why | What to do |
+|---|---|---|
+| Keep the repository in `~`, not `/mnt/c` | `C:` is much slower for thousands of small files (venv, pip) | clone into the WSL home, as above |
+| Keep data in `~` too | NetCDF runs are hundreds of MB | `export WINDCONE_DATA=~/wc/data` |
+| `/tmp` is wiped on WSL restart | weights and runs disappear | never keep them in `/tmp` |
+| `localhost` does not open | rare WSL2 port forwarding glitch | `hostname -I` → `http://<ip>:8000` |
+| `nvidia-smi` missing in WSL | old Windows driver | update the NVIDIA driver; no Linux driver needed |
+| Docker sees no GPU | Docker Desktop not running or outdated | start Docker Desktop and update it |
+| CRLF line endings | git on Windows converts them | already handled by `.gitattributes` |
+
+Native Windows Python is not supported: Earth2Studio and Aurora target Linux.
 
 ## Where does the `windcone` command come from?
 
@@ -40,17 +121,14 @@ windcone models          # → persistence, aurora-1.5-6h
 ./.venv/bin/windcone models
 ```
 
-## First real forecast
+## How long it takes
 
-```bash
-source .venv/bin/activate
-windcone init --model aurora-1.5-6h                    # 4.8 GB, resumable
-windcone run  --model aurora-1.5-6h --days 1 --source ifs
-windcone serve                                         # http://localhost:8000
-```
-
-The forecast takes about 13 minutes on a 16 GB card (4 global steps, 0.25°).
-Open the page, pick a layer, drag the time slider, click anywhere on the map.
+| Step | Time |
+|---|---|
+| `make docker` (first build) | 10–20 min |
+| `windcone init` (4.8 GB) | 3–10 min |
+| `windcone run --days 1 --source ifs` | ~13 min on a 16 GB card |
+| `windcone serve` | instant |
 
 If the ECMWF mirror answers `503`, switch it:
 
@@ -58,19 +136,9 @@ If the ECMWF mirror answers `503`, switch it:
 export WINDCONE_IFS_MIRROR=google   # aws | google | azure | ecmwf
 ```
 
-## Docker
+---
 
-```bash
-make docker                                             # builds CUDA base + engine + web
-docker compose run --rm app windcone init --model aurora-1.5-6h
-docker compose up -d
-open http://localhost:8080
-```
-
-The weights download is a separate step because they live in a volume, not in the
-image. The web UI has no download button yet.
-
-## What to check
+# What to check
 
 | Step | Expected |
 |---|---|
@@ -95,7 +163,9 @@ image. The web UI has no download button yet.
 | `docker compose` sees no GPU | no NVIDIA container toolkit | check `nvidia-smi` inside the container |
 | Tests fail on import | environment not activated | `source .venv/bin/activate` |
 
-## CLI
+---
+
+# CLI
 
 | Command | What it does |
 |---|---|
@@ -105,7 +175,10 @@ image. The web UI has no download button yet.
 | `windcone serve` | start the HTTP API (and the web page) |
 | `windcone runs` | list stored runs |
 
-## API
+`init` flags: `--dry-run` (show the plan), `--verify` (checksums only), `--force`
+(re-download).
+
+# API
 
 | Endpoint | Purpose |
 |---|---|
@@ -120,17 +193,37 @@ image. The web UI has no download button yet.
 | `GET /v1/runs/{id}/point?lat&lon` | series at a point |
 | `GET /v1/runs/{id}/artifact` | NetCDF download |
 
-## Map
+# Map
 
 Layers: temperature (`t2m`), wind (`u10m`/`v10m`), clouds (`tcc`), precipitation
-(`tp1h`), pressure isobars (`msl`). Units: °C/°F, м/с, км/ч, миль/ч, узлы,
-мм/ч, дюйм/ч, гПа, мм рт. ст., дюйм рт. ст.
+(`tp1h`), pressure isobars (`msl`). Units: °C/°F, м/с, км/ч, миль/ч, узлы, мм/ч,
+дюйм/ч, гПа, мм рт. ст., дюйм рт. ст.
 
 Tiles are 256×256 PNGs rendered per zoom level from the 0.25° field and cached on
 disk, so zooming does not stretch one big image. A click opens the point panel;
 «Все данные» shows all 90 variables for every step.
 
-## Verified against an independent run
+# Downloading weights
+
+`windcone init --model aurora-1.5-6h` reads file sizes and SHA-256 from the
+Hugging Face API for a pinned revision, downloads into `<file>.part` so an
+interrupted run resumes, verifies every checksum and refuses to start when disk
+space is short.
+
+```
+windcone init — aurora-1.5-6h
+  модель     Aurora 1.5, 0.25 deg, 6-hourly (Microsoft Research).
+  источник   microsoft/aurora @ c1712147
+  папка      ~/wc/weights/aurora
+
+• всего 4,8 ГБ в 2 файлах
+✓ aurora-0.25-v1.5.ckpt  4,7 ГБ  уже скачан
+• aurora-0.25-v1.5-static.pickle  142,6 МБ
+  ████████████░░░░░░░░░░░░░░  47.1%  67,2 МБ / 142,6 МБ  6,3 МБ/с  осталось 0:12
+✓ aurora-0.25-v1.5-static.pickle — сумма совпала
+```
+
+# Verified against an independent run
 
 A 24 h global Aurora forecast initialised from 2026-11-24 06 UTC matches our own
 standalone pipeline to **RMSE 0.023 K** (max difference 0.25 K).
@@ -138,12 +231,12 @@ standalone pipeline to **RMSE 0.023 K** (max difference 0.25 K).
 Sea-ice concentration (`sic`) is not part of ECMWF open data; it is filled with
 zeros and recorded in `meta.json` as `"substituted": "sic"`.
 
-## What it is not
+# What it is not
 
 Windcone does not replace official forecasts. It is an experiment: a global AI
 forecast running on a consumer GPU.
 
-## License
+# License
 
 MIT. Model weights are distributed by their authors under their own terms —
 see [NOTICE.md](NOTICE.md).
