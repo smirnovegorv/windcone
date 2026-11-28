@@ -51,8 +51,12 @@ Initial conditions are fetched once per cycle and cached by `(source, cycle)`.
 The engine never downloads data itself: it receives a prepared field, so cache,
 retries and source choice stay in one place.
 
-Current status: `synthetic` (zeros, for tests). Real sources — ECMWF IFS open
-data and NOAA GFS — are wired through Earth2Studio data sources next.
+Sources: `ifs` (ECMWF open data through Earth2Studio, no API key), `gfs`, and
+`synthetic` (zeros, used by tests). The IFS fetch is written to
+`<cache>/ifs/<init>.nc` so a second run on the same cycle starts immediately.
+
+Sea-ice concentration (`sic`) is absent from ECMWF open data. Windcone fills it
+with zeros and records the substitution in `meta.json`.
 
 ## What we deliberately do not do
 

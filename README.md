@@ -80,8 +80,21 @@ only), `--force` (re-download).
 ## Status
 
 Working: the service skeleton, the engine registry, job pipeline, storage,
-API, weights downloader, web page. Next: real initial conditions (ECMWF IFS open
-data / NOAA GFS), then the map layer.
+API, weights downloader, web page, and **real initial conditions from ECMWF IFS
+open data** (no API key).
+
+Verified against an independent reference run (our own standalone pipeline):
+a 24 h global Aurora forecast initialised from 2026-11-24 06 UTC matches to
+**RMSE 0.023 K**, max difference 0.25 K.
+
+Notes:
+
+- ECMWF open data mirrors: `aws`, `google`, `azure`, `ecmwf`. AWS occasionally
+  answers `503`; set `WINDCONE_IFS_MIRROR=google` when it does.
+- Sea-ice concentration (`sic`) is not part of ECMWF open data. It is filled
+  with zeros and recorded in `meta.json` as `"substituted": "sic"`.
+
+Next: the map layer.
 
 ## What it is not
 

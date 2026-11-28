@@ -25,9 +25,17 @@ class JobSpec:
     source: str = "synthetic"
 
 
-def _to_numpy(obj):
-    data = getattr(obj, "data", obj)
-    return np.asarray(data.get() if hasattr(data, "get") else data)
+def _to_numpy(var: xr.DataArray) -> np.ndarray:
+    """Convert an Earth2Studio array (torch/cupy backed) into NumPy."""
+    accessor = getattr(var, "e2s", None)
+    if accessor is not None and hasattr(accessor, "as_numpy"):
+        return np.asarray(accessor.as_numpy().data)
+    data = getattr(var, "data", var)
+    if hasattr(data, "detach"):  # torch tensor
+        return np.asarray(data.detach().cpu().float().numpy())
+    if hasattr(data, "get"):  # cupy array
+        return np.asarray(data.get())
+    return np.asarray(data)
 
 
 def _step_to_dataset(step: xr.DataArray, init_time: datetime) -> xr.Dataset:
@@ -52,7 +60,7 @@ def run_forecast(spec: JobSpec, settings: Settings, progress: Progress | None = 
     model = load_model(spec.model_id, str(settings.weights_dir), settings.device)
 
     report("initial_conditions", 0.10)
-    x = ic.build(model, spec.source, spec.init_time, settings)
+    x = ic.build(model, spec.source, spec.init_time, settings, progress=report)
 
     steps = max(1, spec.days * 24 // model_spec.step_hours)
     report("rolling_out", 0.15)
@@ -81,6 +89,8 @@ def run_forecast(spec: JobSpec, settings: Settings, progress: Progress | None = 
         "steps": steps,
         "step_hours": model_spec.step_hours,
         "variables": sorted(forecast.data_vars),
+        "source": spec.source,
+        "substituted": x.attrs.get("substituted", ""),
         "created_at": datetime.now(timezone.utc).isoformat(),
         "artifact": store.ARTIFACT,
     })
