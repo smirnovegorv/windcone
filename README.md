@@ -1,3 +1,5 @@
+﻿<p align="center"><img src="assets/logo-wordmark.png" alt="windcone" width="640"></p>
+
 # windcone
 
 Self-hosted global weather forecasts on your own GPU.
