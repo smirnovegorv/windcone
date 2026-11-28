@@ -1,0 +1,21 @@
+# Shared base: CUDA 12.8 + Python + PyTorch cu128.
+# CUDA 12 is deliberate: ONNX Runtime based engines (Pangu, FuXi, FengWu)
+# do not find their CUDA libraries on a CUDA 13 stack.
+FROM nvidia/cuda:12.8.1-cudnn-runtime-ubuntu24.04
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    VIRTUAL_ENV=/opt/venv \
+    PATH=/opt/venv/bin:$PATH
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        python3.12 python3.12-venv python3-pip \
+        curl ca-certificates libeccodes0 \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN python3.12 -m venv /opt/venv \
+    && pip install --upgrade pip \
+    && pip install --index-url https://download.pytorch.org/whl/cu128 torch
+
+WORKDIR /app

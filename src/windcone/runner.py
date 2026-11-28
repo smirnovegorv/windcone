@@ -1,0 +1,90 @@
+"""The single boundary of the service: one job in, one artifact out."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, asdict
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Callable
+
+import numpy as np
+import xarray as xr
+
+from . import ic, store
+from .config import Settings
+from .models import get_spec, load_model
+
+Progress = Callable[[str, float], None]
+
+
+@dataclass(frozen=True)
+class JobSpec:
+    model_id: str
+    init_time: datetime
+    days: int
+    source: str = "synthetic"
+
+
+def _to_numpy(obj):
+    data = getattr(obj, "data", obj)
+    return np.asarray(data.get() if hasattr(data, "get") else data)
+
+
+def _step_to_dataset(step: xr.DataArray, init_time: datetime) -> xr.Dataset:
+    da = step
+    for extra in ("batch", "time"):
+        if extra in da.dims:
+            da = da.isel({extra: 0})
+    ds = da.to_dataset(dim="variable")
+    leads = np.atleast_1d(ds["lead_time"].values).astype("timedelta64[s]").astype(np.int64)
+    base = np.datetime64(init_time.astimezone(timezone.utc).replace(tzinfo=None))
+    times = base + np.array(leads, dtype="timedelta64[s]")
+    ds = ds.drop_vars("lead_time").assign_coords(time=("lead_time", times))
+    return ds.rename(lead_time="time")
+
+
+def run_forecast(spec: JobSpec, settings: Settings, progress: Progress | None = None) -> Path:
+    """Run one forecast and return the path to its NetCDF artifact."""
+    report: Progress = progress or (lambda stage, frac: None)
+    model_spec = get_spec(spec.model_id)
+
+    report("loading_model", 0.02)
+    model = load_model(spec.model_id, str(settings.weights_dir), settings.device)
+
+    report("initial_conditions", 0.10)
+    x = ic.build(model, spec.source, spec.init_time, settings)
+
+    steps = max(1, spec.days * 24 // model_spec.step_hours)
+    report("rolling_out", 0.15)
+    iterator = model.create_iterator(x)
+
+    frames: list[xr.Dataset] = []
+    for index in range(steps):
+        step = next(iterator)
+        frames.append(_step_to_dataset(step, spec.init_time))
+        report("rolling_out", 0.15 + 0.75 * (index + 1) / steps)
+
+    forecast = xr.concat(frames, dim="time")
+    forecast = xr.Dataset({name: xr.DataArray(_to_numpy(var), dims=var.dims,
+                                              coords=var.coords)
+                           for name, var in forecast.data_vars.items()})
+
+    report("writing", 0.92)
+    run_id = store.new_run_id(spec.model_id, spec.init_time)
+    path = store.run_dir(settings, run_id)
+    path.mkdir(parents=True, exist_ok=True)
+    forecast.to_netcdf(path / store.ARTIFACT)
+
+    store.write_meta(path, {
+        "run_id": run_id,
+        "job": {**asdict(spec), "init_time": spec.init_time.isoformat()},
+        "steps": steps,
+        "step_hours": model_spec.step_hours,
+        "variables": sorted(forecast.data_vars),
+        "created_at": datetime.now(timezone.utc).isoformat(),
+        "artifact": store.ARTIFACT,
+    })
+    store.prune(settings)
+
+    report("done", 1.0)
+    return path / store.ARTIFACT

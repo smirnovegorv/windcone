@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>windcone — прогноз на всю Землю</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div class="brand">
+    <span class="logo">◭</span>
+    <div>
+      <h1>windcone</h1>
+      <p class="sub">глобальный прогноз на вашей видеокарте</p>
+    </div>
+  </div>
+  <div id="status" class="status">проверяю…</div>
+</header>
+
+<main>
+  <section class="card">
+    <h2>Новый прогноз</h2>
+    <div class="controls">
+      <label>Модель
+        <select id="model"></select>
+      </label>
+      <label>Срок, суток
+        <input id="days" type="number" min="1" max="10" value="1">
+      </label>
+      <label>Источник
+        <select id="source">
+          <option value="synthetic">synthetic (тест)</option>
+        </select>
+      </label>
+      <button id="run">Запустить прогноз</button>
+    </div>
+    <div class="progress hidden" id="progress-box">
+      <div class="bar"><div class="fill" id="progress-fill"></div></div>
+      <div class="progress-text"><span id="stage">—</span><span id="percent">0%</span></div>
+    </div>
+    <p class="hint" id="hint"></p>
+  </section>
+
+  <section class="card">
+    <h2>Точка</h2>
+    <div class="controls">
+      <label>Широта <input id="lat" type="number" step="0.01" value="59.85"></label>
+      <label>Долгота <input id="lon" type="number" step="0.01" value="30.14"></label>
+      <button id="point">Показать</button>
+    </div>
+    <div id="point-out" class="hidden"><table id="point-table"></table></div>
+  </section>
+
+  <section class="card">
+    <h2>Прогоны</h2>
+    <div id="runs" class="runs">пока пусто</div>
+  </section>
+</main>
+
+<footer>
+  <p>экспериментальный прогноз. Не заменяет официальные предупреждения.</p>
+</footer>
+
+<script src="app.js"></script>
+</body>
+</html>

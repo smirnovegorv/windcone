@@ -1,0 +1,37 @@
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile.engine
+      args:
+        BASE: windcone-base:local
+        EXTRAS: aurora
+    image: windcone-engine:local
+    gpus: all
+    environment:
+      WINDCONE_DATA: /data
+      WINDCONE_MAX_DAYS: "4"
+      WINDCONE_KEEP_RUNS: "3"
+      WINDCONE_DEVICE: cuda
+    volumes:
+      - windcone-data:/data
+    ports:
+      - "8000:8000"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile.web
+    image: windcone-web:local
+    ports:
+      - "8080:80"
+    depends_on:
+      - app
+
+volumes:
+  windcone-data:
