@@ -1,4 +1,4 @@
-.PHONY: install test run serve docker docker-down clean
+.PHONY: install test run serve docker docker-base docker-down clean
 
 install:
 	pip install -e ".[engines]"
@@ -12,7 +12,10 @@ run:
 serve:
 	windcone serve
 
-docker:
+docker-base:
+	docker build -f Dockerfile.base -t windcone-base:local .
+
+docker: docker-base
 	docker compose up -d --build
 
 docker-down:
