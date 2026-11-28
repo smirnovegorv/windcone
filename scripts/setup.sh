@@ -1,4 +1,4 @@
-﻿#!/usr/bin/env bash
+#!/usr/bin/env bash
 # Create .venv and install windcone with its engines.
 set -euo pipefail
 cd "$(dirname "$0")/.."

@@ -1,7 +1,10 @@
-# Shared base: CUDA 12.8 + Python + PyTorch cu128.
-# CUDA 12 is deliberate: ONNX Runtime based engines (Pangu, FuXi, FengWu)
-# do not find their CUDA libraries on a CUDA 13 stack.
-FROM nvidia/cuda:12.8.1-cudnn-runtime-ubuntu24.04
+# Shared base: Python + PyTorch.
+#
+# No CUDA toolkit here on purpose: PyTorch wheels bundle the CUDA runtime they
+# need, and the GPU driver comes from the host through the NVIDIA container
+# toolkit. Pinning an older CUDA base image only makes pip resolve an older
+# Earth2Studio (1.0 needs rmm-cu13), so we let pip pick the matching torch.
+FROM ubuntu:24.04
 
 ENV DEBIAN_FRONTEND=noninteractive \
     PYTHONUNBUFFERED=1 \
@@ -16,6 +19,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 RUN python3.12 -m venv /opt/venv \
     && pip install --upgrade pip \
-    && pip install --index-url https://download.pytorch.org/whl/cu128 torch
+    && pip install torch
 
 WORKDIR /app

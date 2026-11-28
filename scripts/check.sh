@@ -1,4 +1,4 @@
-﻿#!/usr/bin/env bash
+#!/usr/bin/env bash
 # One-command health check: tests, offline forecast, API and a map tile.
 set -euo pipefail
 cd "$(dirname "$0")/.."

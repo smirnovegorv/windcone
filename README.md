@@ -1,4 +1,4 @@
-﻿<p align="center"><img src="assets/logo-wordmark.png" alt="windcone" width="640"></p>
+<p align="center"><img src="assets/logo-wordmark.png" alt="windcone" width="640"></p>
 
 # windcone
 

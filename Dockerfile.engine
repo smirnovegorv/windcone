@@ -1,6 +1,6 @@
 # Forecast engine image. EXTRAS selects the Earth2Studio model family:
-#   aurora  - Aurora 1.5 (default)
-#   onnx    - Pangu, FuXi, FengWu
+#   aurora,data - Aurora 1.5 + ECMWF open data (default)
+#   aurora,data,onnx - also Pangu, FuXi, FengWu (needs a CUDA 12 base)
 #   graphcast, aifs, ...
 ARG BASE=windcone-base:local
 FROM ${BASE}
@@ -13,7 +13,8 @@ COPY src ./src
 RUN pip install . \
     && pip install "earth2studio[${EXTRAS}]"
 
-ENV WINDCONE_DATA=/data
+ENV WINDCONE_DATA=/data \
+    MPLCONFIGDIR=/tmp/matplotlib
 VOLUME ["/data"]
 EXPOSE 8000
 

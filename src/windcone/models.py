@@ -91,11 +91,18 @@ def load_model(model_id: str, weights_dir: str, device: str = "cuda") -> Any:
     spec = get_spec(model_id)
 
     if spec.weights is None:
+        from collections import OrderedDict
+
+        import numpy as np
         from earth2studio.models.px import Persistence
 
-        model = Persistence(list(spec.variables or ("t2m", "msl")),
-                            "latlon-0.25deg-south-pole-excluded")
-        return model
+        # Earth2Studio accepts either a registered grid name or an explicit
+        # coordinate mapping; older releases only accept the mapping.
+        domain = OrderedDict([
+            ("lat", np.linspace(90.0, -89.75, 720, dtype=np.float32)),
+            ("lon", np.linspace(0.0, 359.75, 1440, dtype=np.float32)),
+        ])
+        return Persistence(list(spec.variables or ("t2m", "msl")), domain)
 
     from pathlib import Path
 
