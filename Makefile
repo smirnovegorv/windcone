@@ -1,3 +1,4 @@
+# Convenience targets for those who have make; the scripts/ folder works without it.
 .PHONY: install test run serve docker docker-base docker-down clean
 
 install:

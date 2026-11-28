@@ -1,4 +1,4 @@
-<p align="center"><img src="assets/logo-wordmark.png" alt="windcone" width="640"></p>
+﻿<p align="center"><img src="assets/logo-wordmark.png" alt="windcone" width="640"></p>
 
 # windcone
 
@@ -21,7 +21,7 @@ about 15 GB of free disk.
 
 ```bash
 git clone https://github.com/smirnovegorv/windcone.git && cd windcone
-make docker
+./scripts/docker-up.sh
 docker compose run --rm app windcone init --model aurora-1.5-6h
 docker compose up -d
 ```
@@ -64,7 +64,7 @@ docker run --rm --gpus all nvidia/cuda:12.8.1-base-ubuntu24.04 nvidia-smi
 ```bash
 cd ~
 git clone https://github.com/smirnovegorv/windcone.git && cd windcone
-make docker
+./scripts/docker-up.sh
 docker compose run --rm app windcone init --model aurora-1.5-6h
 docker compose up -d
 ```
@@ -125,7 +125,7 @@ windcone models          # → persistence, aurora-1.5-6h
 
 | Step | Time |
 |---|---|
-| `make docker` (first build) | 10–20 min |
+| `./scripts/docker-up.sh` (first build) | 10–20 min |
 | `windcone init` (4.8 GB) | 3–10 min |
 | `windcone run --days 1 --source ifs` | ~13 min on a 16 GB card |
 | `windcone serve` | instant |
