@@ -1,4 +1,4 @@
-﻿# Forecast engine image. EXTRAS selects the Earth2Studio model family:
+# Forecast engine image. EXTRAS selects the Earth2Studio model family:
 #   aurora  - Aurora 1.5 (default)
 #   onnx    - Pangu, FuXi, FengWu
 #   graphcast, aifs, ...

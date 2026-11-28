@@ -5,15 +5,17 @@ from __future__ import annotations
 import threading
 import uuid
 from datetime import datetime, timezone
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
 import xarray as xr
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Response
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from . import store
+from . import tiles as tile_render
 from .config import Settings
 from .models import REGISTRY, ModelNotReady
 from .runner import JobSpec, run_forecast
@@ -129,16 +131,71 @@ def get_artifact(run_id: str) -> FileResponse:
 
 @app.get("/v1/runs/{run_id}/point")
 def get_point(run_id: str, lat: float, lon: float) -> dict[str, Any]:
-    path = store.run_dir(settings, run_id) / store.ARTIFACT
-    if not path.exists():
+    ds = _open_run(str(store.run_dir(settings, run_id) / store.ARTIFACT))
+    point = ds.sel(lat=lat, lon=lon % 360, method="nearest")
+    series = {
+        name: [None if v != v else round(float(v), 3) for v in point[name].values]
+        for name in ds.data_vars
+    }
+    times = [str(t)[:19] for t in ds["time"].values]
+    return {"run_id": run_id, "lat": float(point["lat"]), "lon": float(point["lon"]),
+            "time": times, "series": series}
+
+
+@lru_cache(maxsize=4)
+def _open_run(path: str) -> xr.Dataset:
+    if not Path(path).exists():
         raise HTTPException(404, "artifact not found")
-    with xr.open_dataset(path) as ds:
-        lon = lon % 360
-        point = ds.sel(lat=lat, lon=lon, method="nearest")
-        series = {
-            name: [None if v != v else round(float(v), 3) for v in point[name].values]
-            for name in ds.data_vars
-        }
-        times = [str(t)[:19] for t in ds["time"].values]
-        return {"run_id": run_id, "lat": float(point["lat"]), "lon": float(point["lon"]),
-                "time": times, "series": series}
+    return xr.open_dataset(path, decode_times=True)
+
+
+@app.get("/v1/runs/{run_id}/layers")
+def get_layers(run_id: str) -> dict[str, Any]:
+    ds = _open_run(str(store.run_dir(settings, run_id) / store.ARTIFACT))
+    return {
+        "steps": [str(t)[:19] for t in ds["time"].values],
+        "layers": [{"id": layer.layer_id, "label": layer.label, "unit": layer.default_unit,
+                    "family": layer.family}
+                   for layer in tile_render.LAYERS.values()],
+    }
+
+
+@app.get("/v1/runs/{run_id}/legend/{layer}")
+def get_legend(run_id: str, layer: str, units: str | None = None) -> dict[str, Any]:
+    if layer not in tile_render.LAYERS:
+        raise HTTPException(404, "unknown layer")
+    return tile_render.legend(layer, units)
+
+
+@app.get("/v1/runs/{run_id}/tiles/{layer}/{step}/{z}/{x}/{y}.png")
+def get_tile(run_id: str, layer: str, step: int, z: int, x: int, y: int,
+             units: str | None = None) -> Response:
+    if layer not in tile_render.LAYERS:
+        raise HTTPException(404, "unknown layer")
+    if z < 0 or z > 8:
+        raise HTTPException(400, "zoom out of range")
+
+    run_path = store.run_dir(settings, run_id)
+    cache = run_path / "tiles" / f"{layer}_{step}_{units or 'd'}_{z}_{x}_{y}.png"
+    if cache.exists():
+        return Response(cache.read_bytes(), media_type="image/png",
+                        headers={"Cache-Control": "public, max-age=3600"})
+
+    ds = _open_run(str(run_path / store.ARTIFACT))
+    index = max(0, min(ds.sizes["time"] - 1, step))
+    frame = ds.isel(time=index)
+    png = tile_render.render_tile(frame, layer, z, x, y, units)
+
+    cache.parent.mkdir(parents=True, exist_ok=True)
+    cache.write_bytes(png)
+    return Response(png, media_type="image/png",
+                    headers={"Cache-Control": "public, max-age=3600"})
+
+
+# Dev convenience: serve the web folder from the same process when it is present.
+# In production nginx serves it and proxies /api here.
+_WEB_DIR = Path(__file__).resolve().parents[2] / "web"
+if _WEB_DIR.exists():
+    from fastapi.staticfiles import StaticFiles
+
+    app.mount("/", StaticFiles(directory=str(_WEB_DIR), html=True), name="web")

@@ -1,4 +1,4 @@
-﻿<p align="center"><img src="assets/logo-wordmark.png" alt="windcone" width="640"></p>
+<p align="center"><img src="assets/logo-wordmark.png" alt="windcone" width="640"></p>
 
 # windcone
 
@@ -78,6 +78,25 @@ only), `--force` (re-download).
 | `GET /v1/runs` | stored runs |
 | `GET /v1/runs/{id}/point?lat&lon` | time series at a point |
 | `GET /v1/runs/{id}/artifact` | NetCDF download |
+
+## Map
+
+![windcone map](assets/map.png)
+
+The web page renders a MapLibre map with an OSM basemap and weather tiles produced
+on demand by the API:
+
+| Layer | Field | Units |
+|---|---|---|
+| Температура | `t2m` | °C, °F |
+| Ветер | `u10m`, `v10m` | м/с, км/ч, миль/ч, узлы |
+| Облачность | `tcc` | доля |
+| Осадки | `tp1h` | мм/ч, дюйм/ч |
+| Давление | `msl` | гПа, мм рт. ст., дюйм рт. ст. |
+
+Tiles are 256×256 PNGs rendered per zoom level from the 0.25° field and cached on
+disk, so zooming does not stretch a single image. A click on the map opens the
+point forecast: key values per step and a table with all 90 variables.
 
 ## Status
 
