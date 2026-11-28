@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, asdict
+from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable
@@ -23,6 +23,12 @@ class JobSpec:
     init_time: datetime
     days: int
     source: str = "synthetic"
+
+
+def cycle_floor(moment: datetime, hours: int = 6) -> datetime:
+    """Round down to the nearest analysis cycle (00, 06, 12, 18 UTC)."""
+    moment = moment.astimezone(timezone.utc).replace(minute=0, second=0, microsecond=0)
+    return moment.replace(hour=moment.hour - moment.hour % hours)
 
 
 def _to_numpy(var: xr.DataArray) -> np.ndarray:
@@ -56,11 +62,16 @@ def run_forecast(spec: JobSpec, settings: Settings, progress: Progress | None = 
     report: Progress = progress or (lambda stage, frac: None)
     model_spec = get_spec(spec.model_id)
 
+    # Reanalysis and forecast sources only publish 00/06/12/18 UTC cycles.
+    if spec.source in ("ifs", "gfs"):
+        spec = replace(spec, init_time=cycle_floor(spec.init_time))
+
     report("loading_model", 0.02)
     model = load_model(spec.model_id, str(settings.weights_dir), settings.device)
 
     report("initial_conditions", 0.10)
     x = ic.build(model, spec.source, spec.init_time, settings, progress=report)
+    actual_init = datetime.fromisoformat(x.attrs.get("init_utc", spec.init_time.isoformat()))
 
     steps = max(1, spec.days * 24 // model_spec.step_hours)
     report("rolling_out", 0.15)
@@ -69,7 +80,7 @@ def run_forecast(spec: JobSpec, settings: Settings, progress: Progress | None = 
     frames: list[xr.Dataset] = []
     for index in range(steps):
         step = next(iterator)
-        frames.append(_step_to_dataset(step, spec.init_time))
+        frames.append(_step_to_dataset(step, actual_init))
         report("rolling_out", 0.15 + 0.75 * (index + 1) / steps)
 
     forecast = xr.concat(frames, dim="time")
@@ -78,14 +89,15 @@ def run_forecast(spec: JobSpec, settings: Settings, progress: Progress | None = 
                            for name, var in forecast.data_vars.items()})
 
     report("writing", 0.92)
-    run_id = store.new_run_id(spec.model_id, spec.init_time)
+    run_id = store.new_run_id(spec.model_id, actual_init)
     path = store.run_dir(settings, run_id)
     path.mkdir(parents=True, exist_ok=True)
     forecast.to_netcdf(path / store.ARTIFACT)
 
     store.write_meta(path, {
         "run_id": run_id,
-        "job": {**asdict(spec), "init_time": spec.init_time.isoformat()},
+        "job": {**asdict(spec), "init_time": actual_init.isoformat()},
+        "requested_init": spec.init_time.isoformat(),
         "steps": steps,
         "step_hours": model_spec.step_hours,
         "variables": sorted(forecast.data_vars),

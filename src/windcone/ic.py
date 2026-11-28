@@ -87,7 +87,6 @@ def from_source(model: Any, source_name: str, init_time: datetime, settings: Set
 
     template = model.input_coords()
     variables = [str(v) for v in template.coords["variable"].values]
-    times = [init_time - timedelta(hours=6), init_time]
 
     source = _make_source(source_name)
     vocabulary = _source_vocabulary(source)
@@ -96,7 +95,19 @@ def from_source(model: Any, source_name: str, init_time: datetime, settings: Set
     if not available:
         raise SourceNotReady(f"{source_name}: ни одна переменная не найдена в источнике")
 
-    fetched = _cached_fetch(source_name, source, times, available, settings, progress)
+    # A cycle that is too fresh is not published yet; step back one cycle at a time.
+    last_error: Exception | None = None
+    fetched = None
+    for _ in range(3):
+        times = [init_time - timedelta(hours=6), init_time]
+        try:
+            fetched = _cached_fetch(source_name, source, times, available, settings, progress)
+            break
+        except Exception as exc:  # noqa: BLE001 - the source raises many types
+            last_error = exc
+            init_time = init_time - timedelta(hours=6)
+    if fetched is None:
+        raise SourceNotReady(f"{source_name}: цикл недоступен ({last_error})")
 
     if "lat" in fetched.coords:
         fetched = fetched.isel(lat=slice(0, template.sizes["lat"]))
@@ -120,6 +131,7 @@ def from_source(model: Any, source_name: str, init_time: datetime, settings: Set
         dims=("batch", "time", "lead_time", "variable", "lat", "lon"),
     )
     result.attrs["source"] = source_name
+    result.attrs["init_utc"] = init_time.isoformat()
     result.attrs["substituted"] = ",".join(missing)
     return result
 
