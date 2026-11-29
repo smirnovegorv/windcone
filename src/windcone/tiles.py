@@ -85,15 +85,42 @@ def _field(ds: xr.Dataset, layer: Layer) -> np.ndarray:
 
 
 def _sample(field: np.ndarray, lat_top: float, lat_bottom: float,
-            lon_left: float, lon_right: float, size: int = TILE) -> np.ndarray:
+            lon_left: float, lon_right: float, size: int = TILE,
+            height: int | None = None) -> np.ndarray:
     shift = int(round(((lon_left % 360.0) / RES))) % field.shape[1]
     rolled = np.roll(field, -shift, axis=1)
     padded = np.concatenate([rolled, rolled[:, :2]], axis=1)
 
-    rows = np.linspace((LAT_TOP - lat_top) / RES, (LAT_TOP - lat_bottom) / RES, size)
+    rows = np.linspace((LAT_TOP - lat_top) / RES, (LAT_TOP - lat_bottom) / RES,
+                       height or size)
     cols = np.linspace(0.0, (lon_right - lon_left) / RES, size)
     grid_r, grid_c = np.meshgrid(rows, cols, indexing="ij")
     return map_coordinates(padded, [grid_r, grid_c], order=1, mode="nearest")
+
+
+WIND_SCALE = 4.0  # encoded = value * WIND_SCALE + 128
+
+
+def wind_field_png(ds: xr.Dataset, width: int = 512, height: int = 256) -> bytes:
+    """Global u/v field packed into RGBA for the client-side streak shader.
+
+    R = u * WIND_SCALE + 128, G = v * WIND_SCALE + 128, B = 0, A = 255.
+    The texture is equirectangular: u = (lon + 180) / 360, v = (90 - lat) / 180.
+    """
+    u = ds["u10m"].values.astype("float32")
+    v = ds["v10m"].values.astype("float32")
+    us = _sample(u, 90.0, -90.0, -180.0, 180.0, width, height)
+    vs = _sample(v, 90.0, -90.0, -180.0, 180.0, width, height)
+
+    red = np.clip(us * WIND_SCALE + 128.0, 0, 255).astype(np.uint8)
+    green = np.clip(vs * WIND_SCALE + 128.0, 0, 255).astype(np.uint8)
+    blue = np.zeros_like(red)
+    alpha = np.full_like(red, 255)
+
+    image = Image.fromarray(np.dstack([red, green, blue, alpha]), mode="RGBA")
+    buffer = io.BytesIO()
+    image.save(buffer, format="PNG", optimize=True)
+    return buffer.getvalue()
 
 
 def _convert(values: np.ndarray, layer: Layer, unit: str) -> np.ndarray:

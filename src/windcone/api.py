@@ -167,6 +167,29 @@ def get_legend(run_id: str, layer: str, units: str | None = None) -> dict[str, A
     return tile_render.legend(layer, units)
 
 
+@app.get("/v1/runs/{run_id}/windfield/{step}.png")
+def get_windfield(run_id: str, step: int, width: int = 512, height: int = 256) -> Response:
+    width = max(64, min(1024, width))
+    height = max(32, min(512, height))
+
+    run_path = store.run_dir(settings, run_id)
+    cache = run_path / "tiles" / (
+        f"windfield_{step}_{width}x{height}_v{tile_render.TILE_VERSION}.png")
+    if cache.exists():
+        return Response(cache.read_bytes(), media_type="image/png",
+                        headers={"Cache-Control": "public, max-age=3600"})
+
+    ds = _open_run(str(run_path / store.ARTIFACT))
+    index = max(0, min(ds.sizes["time"] - 1, step))
+    png = tile_render.wind_field_png(ds.isel(time=index), width, height)
+
+    cache.parent.mkdir(parents=True, exist_ok=True)
+    cache.write_bytes(png)
+    return Response(png, media_type="image/png",
+                    headers={"Cache-Control": "public, max-age=3600",
+                             "X-Wind-Scale": str(tile_render.WIND_SCALE)})
+
+
 @app.get("/v1/runs/{run_id}/tiles/{layer}/{step}/{z}/{x}/{y}.png")
 def get_tile(run_id: str, layer: str, step: int, z: int, x: int, y: int,
              units: str | None = None) -> Response:

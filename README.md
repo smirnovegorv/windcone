@@ -190,6 +190,7 @@ export WINDCONE_IFS_MIRROR=google   # aws | google | azure | ecmwf
 | `GET /v1/runs/{id}/layers` | layers and time steps |
 | `GET /v1/runs/{id}/legend/{layer}` | colour scale for a layer and unit |
 | `GET /v1/runs/{id}/tiles/{layer}/{step}/{z}/{x}/{y}.png` | map tile |
+| `GET /v1/runs/{id}/windfield/{step}.png` | packed u/v field for the wind animation |
 | `GET /v1/runs/{id}/point?lat&lon` | series at a point |
 | `GET /v1/runs/{id}/artifact` | NetCDF download |
 
@@ -202,6 +203,16 @@ Layers: temperature (`t2m`), wind (`u10m`/`v10m`), clouds (`tcc`), precipitation
 Tiles are 256×256 PNGs rendered per zoom level from the 0.25° field and cached on
 disk, so zooming does not stretch one big image. A click opens the point panel;
 «Все данные» shows all 90 variables for every step.
+
+The time slider shows the calendar date and the UTC hour, with a clickable tick per
+model step and a hint that the model only produces fixed six-hour steps
+(шаг модели 6 ч) — you cannot pick an arbitrary hour.
+
+The «ветер» toggle overlays animated wind streaks. The server packs the global u/v
+field into an RGBA texture (/v1/runs/{id}/windfield/{step}.png: R = u, G = v),
+and a MapLibre custom layer animates a screen-space noise field advected by the
+wind. No particle state and no per-frame CPU work — one fragment shader, paused
+when the tab is hidden.
 
 # Downloading weights
 

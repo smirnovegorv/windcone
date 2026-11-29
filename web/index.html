@@ -23,6 +23,10 @@
   <div class="layers" id="layers"></div>
 
   <div class="controls">
+    <label class="switch" title="Анимация ветра поверх слоя">
+      <input type="checkbox" id="wind-toggle">
+      <span>ветер</span>
+    </label>
     <label class="units-label">Единицы
       <select id="units"></select>
     </label>
@@ -31,9 +35,16 @@
 </header>
 
 <footer class="panel bottom">
-  <div class="time-row">
-    <span class="time-label" id="time-label">—</span>
-    <input id="time" type="range" min="0" max="0" value="0" step="1">
+  <div class="time-block">
+    <div class="time-head">
+      <span class="time-label" id="time-label">—</span>
+      <span class="time-local" id="time-local"></span>
+      <span class="step-hint" id="step-hint">шаг модели 6 ч</span>
+    </div>
+    <div class="slider-wrap">
+      <input id="time" type="range" min="0" max="0" value="0" step="1">
+      <div class="ticks" id="ticks"></div>
+    </div>
   </div>
   <div class="legend" id="legend">
     <div class="legend-bar" id="legend-bar"></div>

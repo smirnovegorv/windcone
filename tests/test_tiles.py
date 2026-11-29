@@ -74,6 +74,22 @@ def _wavy_dataset():
     )
 
 
+def test_wind_field_encodes_uv(dataset):
+    from io import BytesIO
+
+    from PIL import Image
+
+    png = tiles.wind_field_png(dataset, 64, 32)
+    image = Image.open(BytesIO(png)).convert("RGBA")
+    assert image.size == (64, 32)
+
+    pixels = np.asarray(image)
+    u = int(pixels[10, 10, 0])
+    v = int(pixels[10, 10, 1])
+    assert abs(u - (5.0 * tiles.WIND_SCALE + 128)) <= 1   # dataset has u10m = 5
+    assert abs(v - (3.0 * tiles.WIND_SCALE + 128)) <= 1   # dataset has v10m = 3
+
+
 def test_isobars_continue_across_tiles():
     """Isobars must not break at the tile border (rendered with bleed)."""
     from io import BytesIO
