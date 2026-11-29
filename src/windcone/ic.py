@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta
+import os
+import urllib.error
+import urllib.request
 from pathlib import Path
 from typing import Any
 
@@ -80,6 +83,36 @@ def _cached_fetch(source_name: str, source, times: list[datetime], variables: li
     return array
 
 
+IFS_MIRRORS = {
+    "google": "https://storage.googleapis.com/ecmwf-open-data",
+    "aws": "https://ecmwf-open-data.s3.amazonaws.com",
+}
+
+
+def _ifs_cycle_available(init_time: datetime, mirror: str) -> bool | None:
+    """Check the mirror for the cycle's index file before downloading anything.
+
+    Earth2Studio fetches asynchronously, so a missing cycle surfaces as a stray
+    task error in the middle of a rollout instead of an exception we can catch.
+    Returns None when the mirror is unknown and the probe is not possible.
+    """
+    base = IFS_MIRRORS.get(mirror)
+    if base is None:
+        return None
+    stamp = init_time.strftime("%Y%m%d%H%M%S")
+    day = init_time.strftime("%Y%m%d")
+    hour = init_time.strftime("%H")
+    url = f"{base}/{day}/{hour}z/ifs/0p25/oper/{stamp}-0h-oper-fc.index"
+    request = urllib.request.Request(url, method="HEAD")
+    try:
+        with urllib.request.urlopen(request, timeout=20) as response:
+            return response.status == 200
+    except urllib.error.HTTPError as exc:
+        return exc.code != 404
+    except Exception:
+        return None
+
+
 def from_source(model: Any, source_name: str, init_time: datetime, settings: Settings,
                 progress=None) -> xr.DataArray:
     if source_name not in SOURCES:
@@ -98,7 +131,11 @@ def from_source(model: Any, source_name: str, init_time: datetime, settings: Set
     # A cycle that is too fresh is not published yet; step back one cycle at a time.
     last_error: Exception | None = None
     fetched = None
-    for _ in range(3):
+    mirror = os.environ.get("WINDCONE_IFS_MIRROR", "aws")
+    for _ in range(4):
+        if source_name == "ifs" and _ifs_cycle_available(init_time, mirror) is False:
+            init_time = init_time - timedelta(hours=6)
+            continue
         times = [init_time - timedelta(hours=6), init_time]
         try:
             fetched = _cached_fetch(source_name, source, times, available, settings, progress)
