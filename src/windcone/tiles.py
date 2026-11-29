@@ -18,6 +18,8 @@ from PIL import Image
 from scipy.ndimage import map_coordinates
 
 TILE = 256
+# Bump when the rendering changes so cached tiles from older builds are ignored.
+TILE_VERSION = 2
 RES = 0.25
 LAT_TOP = 90.0
 LON_MIN = 0.0
@@ -121,13 +123,34 @@ def _rgba(layer: Layer, values: np.ndarray, unit: str) -> np.ndarray:
     return rgba
 
 
-def _isobars(ds: xr.Dataset, lat_top: float, lat_bottom: float,
-             lon_left: float, lon_right: float, unit: str) -> np.ndarray:
-    """Transparent 256x256 overlay with pressure contours."""
-    field = ds["msl"].values.astype("float32")
-    values = _convert(_sample(field, lat_top, lat_bottom, lon_left, lon_right), LAYERS["msl"], unit)
+MARGIN = 24  # pixels of bleed on each side, so contours continue across tiles
 
-    fig = plt.figure(figsize=(TILE / 100, TILE / 100), dpi=100)
+
+def _expanded_bounds(z: int, x: int, y: int, margin: int = MARGIN):
+    """Tile bounds grown by `margin` pixels on every side, plus the canvas size."""
+    n = 2 ** z
+    total = TILE * n
+    x0 = x * TILE - margin
+    y0 = y * TILE - margin
+    size = TILE + 2 * margin
+    lon_left = x0 / total * 360.0 - 180.0
+    lon_right = (x0 + size) / total * 360.0 - 180.0
+
+    def lat(pixel_y: float) -> float:
+        return math.degrees(math.atan(math.sinh(math.pi * (1 - 2 * pixel_y / total))))
+
+    return lat(y0), lat(y0 + size), lon_left, lon_right, size
+
+
+def _isobars(ds: xr.Dataset, z: int, x: int, y: int, unit: str) -> Image.Image:
+    """Pressure contours for one tile, drawn with bleed and then cropped."""
+    lat_top, lat_bottom, lon_left, lon_right, size = _expanded_bounds(z, x, y)
+    field = ds["msl"].values.astype("float32")
+    values = _convert(
+        _sample(field, lat_top, lat_bottom, lon_left, lon_right, size), LAYERS["msl"], unit
+    )
+
+    fig = plt.figure(figsize=(size / 100, size / 100), dpi=100)
     ax = fig.add_axes([0, 0, 1, 1])
     ax.axis("off")
     fig.patch.set_alpha(0)
@@ -140,14 +163,18 @@ def _isobars(ds: xr.Dataset, lat_top: float, lat_bottom: float,
     else:
         levels = np.arange(960, 1050, 4)
 
-    ax.contour(np.linspace(0, TILE, values.shape[1]), np.linspace(0, TILE, values.shape[0]),
-               values, levels=levels, colors="#0d1a26", linewidths=0.8, alpha=0.85)
+    grid = np.linspace(0, size, size)
+    ax.contour(grid, grid, values, levels=levels, colors="#0d1a26",
+               linewidths=0.8, alpha=0.85)
+    ax.set_xlim(0, size)
+    ax.set_ylim(size, 0)
 
     buffer = io.BytesIO()
     fig.savefig(buffer, format="png", transparent=True, dpi=100)
     plt.close(fig)
     buffer.seek(0)
-    return np.asarray(Image.open(buffer).convert("RGBA"))
+    overlay = Image.open(buffer).convert("RGBA")
+    return overlay.crop((MARGIN, MARGIN, MARGIN + TILE, MARGIN + TILE))
 
 
 def render_tile(ds: xr.Dataset, layer_id: str, z: int, x: int, y: int,
@@ -157,8 +184,7 @@ def render_tile(ds: xr.Dataset, layer_id: str, z: int, x: int, y: int,
     lat_top, lat_bottom, lon_left, lon_right = tile_bounds(z, x, y)
 
     if layer_id == "msl":
-        overlay = _isobars(ds, lat_top, lat_bottom, lon_left, lon_right, unit)
-        image = Image.fromarray(overlay, mode="RGBA")
+        image = _isobars(ds, z, x, y, unit)
     else:
         values = _convert(_field(ds, layer), layer, unit)
         values = _sample(values, lat_top, lat_bottom, lon_left, lon_right)

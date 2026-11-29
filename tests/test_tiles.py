@@ -60,3 +60,31 @@ def test_render_tile_returns_png(dataset, layer):
     png = tiles.render_tile(dataset, layer, z=2, x=2, y=1)
     assert png.startswith(b"\x89PNG")
     assert len(png) > 200
+
+
+def _wavy_dataset():
+    """A smooth pressure field so contours actually appear."""
+    lat = 90.0 - np.arange(720) * 0.25
+    lon = np.arange(1440) * 0.25
+    lon_grid, lat_grid = np.meshgrid(lon, lat)
+    field = 101000.0 + 900.0 * np.sin(np.radians(lon_grid * 2)) * np.cos(np.radians(lat_grid * 3))
+    return xr.Dataset(
+        {"msl": (("lat", "lon"), field.astype("float32"))},
+        coords={"lat": lat, "lon": lon},
+    )
+
+
+def test_isobars_continue_across_tiles():
+    """Isobars must not break at the tile border (rendered with bleed)."""
+    from io import BytesIO
+
+    from PIL import Image
+
+    ds = _wavy_dataset()
+    left = np.asarray(Image.open(BytesIO(tiles.render_tile(ds, "msl", 4, 8, 5))).convert("L"),
+                      dtype="int16")
+    right = np.asarray(Image.open(BytesIO(tiles.render_tile(ds, "msl", 4, 9, 5))).convert("L"),
+                       dtype="int16")
+
+    seam = np.abs(left[:, -1] - right[:, 0]).mean()
+    assert seam < 12, f"visible seam at the tile border: {seam:.1f}"

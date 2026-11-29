@@ -176,7 +176,8 @@ def get_tile(run_id: str, layer: str, step: int, z: int, x: int, y: int,
         raise HTTPException(400, "zoom out of range")
 
     run_path = store.run_dir(settings, run_id)
-    cache = run_path / "tiles" / f"{layer}_{step}_{units or 'd'}_{z}_{x}_{y}.png"
+    cache = run_path / "tiles" / (
+        f"{layer}_{step}_{units or 'd'}_{z}_{x}_{y}_v{tile_render.TILE_VERSION}.png")
     if cache.exists():
         return Response(cache.read_bytes(), media_type="image/png",
                         headers={"Cache-Control": "public, max-age=3600"})
