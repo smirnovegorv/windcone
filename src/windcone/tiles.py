@@ -19,7 +19,7 @@ from scipy.ndimage import map_coordinates
 
 TILE = 256
 # Bump when the rendering changes so cached tiles from older builds are ignored.
-TILE_VERSION = 2
+TILE_VERSION = 3
 RES = 0.25
 LAT_TOP = 90.0
 LON_MIN = 0.0
@@ -169,49 +169,16 @@ def _expanded_bounds(z: int, x: int, y: int, margin: int = MARGIN):
     return lat(y0), lat(y0 + size), lon_left, lon_right, size
 
 
-def _isobars(ds: xr.Dataset, z: int, x: int, y: int, unit: str) -> Image.Image:
-    """Pressure contours for one tile, drawn with bleed and then cropped."""
-    lat_top, lat_bottom, lon_left, lon_right, size = _expanded_bounds(z, x, y)
-    field = ds["msl"].values.astype("float32")
-    values = _convert(
-        _sample(field, lat_top, lat_bottom, lon_left, lon_right, size), LAYERS["msl"], unit
-    )
-
-    fig = plt.figure(figsize=(size / 100, size / 100), dpi=100)
-    ax = fig.add_axes([0, 0, 1, 1])
-    ax.axis("off")
-    fig.patch.set_alpha(0)
-    ax.patch.set_alpha(0)
-
-    if unit == "mmhg":
-        levels = np.arange(700, 800, 4)
-    elif unit == "inhg":
-        levels = np.arange(27.5, 31.5, 0.2)
-    else:
-        levels = np.arange(960, 1050, 4)
-
-    grid = np.linspace(0, size, size)
-    ax.contour(grid, grid, values, levels=levels, colors="#0d1a26",
-               linewidths=0.8, alpha=0.85)
-    ax.set_xlim(0, size)
-    ax.set_ylim(size, 0)
-
-    buffer = io.BytesIO()
-    fig.savefig(buffer, format="png", transparent=True, dpi=100)
-    plt.close(fig)
-    buffer.seek(0)
-    overlay = Image.open(buffer).convert("RGBA")
-    return overlay.crop((MARGIN, MARGIN, MARGIN + TILE, MARGIN + TILE))
-
-
 def render_tile(ds: xr.Dataset, layer_id: str, z: int, x: int, y: int,
-                unit: str | None = None) -> bytes:
+                unit: str | None = None, extremes=None) -> bytes:
     layer = LAYERS[layer_id]
     unit = unit or layer.default_unit
     lat_top, lat_bottom, lon_left, lon_right = tile_bounds(z, x, y)
 
     if layer_id == "msl":
-        image = _isobars(ds, z, x, y, unit)
+        from .isobars import _labelled_isobars
+
+        image = _labelled_isobars(ds, z, x, y, unit, extremes)
     else:
         values = _convert(_field(ds, layer), layer, unit)
         values = _sample(values, lat_top, lat_bottom, lon_left, lon_right)

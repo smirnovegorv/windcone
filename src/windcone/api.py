@@ -167,6 +167,16 @@ def get_legend(run_id: str, layer: str, units: str | None = None) -> dict[str, A
     return tile_render.legend(layer, units)
 
 
+@lru_cache(maxsize=8)
+def _extremes(run_id: str, step: int) -> tuple:
+    """Cyclone/anticyclone centres for one step (cached per run and step)."""
+    from .isobars import find_extremes
+
+    ds = _open_run(str(store.run_dir(settings, run_id) / store.ARTIFACT))
+    frame = ds.isel(time=step)
+    return tuple(find_extremes(frame["msl"].values))
+
+
 @app.get("/v1/runs/{run_id}/windfield/{step}.png")
 def get_windfield(run_id: str, step: int, width: int = 512, height: int = 256) -> Response:
     width = max(64, min(1024, width))
@@ -208,7 +218,8 @@ def get_tile(run_id: str, layer: str, step: int, z: int, x: int, y: int,
     ds = _open_run(str(run_path / store.ARTIFACT))
     index = max(0, min(ds.sizes["time"] - 1, step))
     frame = ds.isel(time=index)
-    png = tile_render.render_tile(frame, layer, z, x, y, units)
+    png = tile_render.render_tile(frame, layer, z, x, y, units,
+                                  extremes=_extremes(run_id, index))
 
     cache.parent.mkdir(parents=True, exist_ok=True)
     cache.write_bytes(png)

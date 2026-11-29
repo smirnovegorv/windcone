@@ -197,7 +197,11 @@ export WINDCONE_IFS_MIRROR=google   # aws | google | azure | ecmwf
 # Map
 
 Layers: temperature (`t2m`), wind (`u10m`/`v10m`), clouds (`tcc`), precipitation
-(`tp1h`), pressure isobars (`msl`). Units: °C/°F, м/с, км/ч, миль/ч, узлы, мм/ч,
+(`tp1h`), pressure isobars (`msl`). The pressure layer draws contour labels and
+marks cyclone and anticyclone centres: a point qualifies as `L`/`H` when it is a
+local minimum/maximum of the mean sea level pressure inside a roughly 10-degree
+neighbourhood and differs from that neighbourhood by at least 6 hPa, which means
+a closed isobar encloses it. Units: °C/°F, м/с, км/ч, миль/ч, узлы, мм/ч,
 дюйм/ч, гПа, мм рт. ст., дюйм рт. ст.
 
 Tiles are 256×256 PNGs rendered per zoom level from the 0.25° field and cached on
