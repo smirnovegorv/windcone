@@ -13,7 +13,7 @@ class WindParticles {
     this.running = false;
     this.rafId = null;
     this.last = 0;
-    this.dpr = Math.min(window.devicePixelRatio || 1, 2);
+    this.dpr = Math.min(window.devicePixelRatio || 1, 1.25);
     this.resize();
   }
 
@@ -83,7 +83,7 @@ class WindParticles {
   }
 
   particleCount() {
-    return Math.round(Math.min(4000, Math.max(600, (this.width * this.height) / 520)));
+    return Math.round(Math.min(2600, Math.max(500, (this.width * this.height) / 900)));
   }
 
   spawn(particle, box) {
@@ -128,56 +128,71 @@ class WindParticles {
     const dt = Math.min(0.05, (now - this.last) / 1000 || 0.016);
     this.last = now;
     const box = this.bounds();
+    if (!(box.right > box.left) || !(box.bottom > box.top)) {
+      this.rafId = requestAnimationFrame((time) => this.step(time));
+      return;
+    }
     const ctx = this.ctx;
 
-    // fade the previous frame's trails without darkening the map below
+    // Fade the previous frame. destination-out keeps the map underneath intact.
     ctx.globalCompositeOperation = "destination-out";
     ctx.fillStyle = "rgba(0, 0, 0, 0.07)";
     ctx.fillRect(0, 0, this.width, this.height);
     ctx.globalCompositeOperation = "source-over";
-
     ctx.lineCap = "round";
-    ctx.shadowBlur = 3;
-    ctx.shadowColor = "rgba(58, 70, 84, 0.55)";
+    ctx.lineWidth = 2.8;
+
+    // Four alpha buckets instead of a style change per particle: one stroke call
+    // per bucket keeps the frame cheap even with thousands of particles.
+    const segments = [[], [], [], []];
 
     for (const particle of this.particles) {
       particle.age += dt;
       const [u, v] = this.sample(particle.x, particle.y);
       const speed = Math.hypot(u, v);
       if (!(speed > 0.05)) {
-        // calm spot: respawn instead of dividing by zero and poisoning the particle
         this.spawn(particle, box);
         continue;
       }
 
       const latRad = Math.atan(Math.sinh(Math.PI * (1 - 2 * particle.y)));
       const cosLat = Math.max(Math.cos(latRad), 0.15);
-      // Real wind moves metres per second; on a continental map that is a fraction
-      // of a pixel. Exaggerate it to a visible screen speed and keep the direction.
-      // Compress the speed with a square root: 5 m/s and 20 m/s look closer
-      // in the eye, and strong cyclones stop outrunning the map.
-      const step = Math.sqrt(Math.max(speed, 0.05)) * 5.0e-3;
-      const dx = (u / speed) * step * dt / cosLat;
-      const dy = -(v / speed) * step * dt;
+      // Compress with a square root so strong cyclones do not sprint.
+      const visual = Math.sqrt(speed) * 5.0e-3;
+      const dx = (u / speed) * visual * dt / cosLat;
+      const dy = -(v / speed) * visual * dt;
 
-      const [x0, y0] = this.toScreen(particle.x, particle.y, box);
+      const x0 = ((particle.x - box.left) / (box.right - box.left)) * this.width;
+      const y0 = ((particle.y - box.top) / (box.bottom - box.top)) * this.height;
       particle.x += dx;
       particle.y += dy;
-      const [x1, y1] = this.toScreen(particle.x, particle.y, box);
+      const x1 = ((particle.x - box.left) / (box.right - box.left)) * this.width;
+      const y1 = ((particle.y - box.top) / (box.bottom - box.top)) * this.height;
 
-      const offscreen = x1 < -20 || x1 > this.width + 20 || y1 < -20 || y1 > this.height + 20;
-      if (particle.age > particle.life || offscreen || speed < 0.15) {
+      const jump = Math.abs(x1 - x0) + Math.abs(y1 - y0);
+      if (particle.age > particle.life || !Number.isFinite(jump) || jump > 60 ||
+          x1 < -20 || x1 > this.width + 20 || y1 < -20 || y1 > this.height + 20) {
         this.spawn(particle, box);
         continue;
       }
 
       const fade = Math.min(1, particle.age / 0.25) * Math.min(1, (particle.life - particle.age) / 0.4);
-      const alpha = 0.45 + Math.min(speed / 14, 1) * 0.4;
-      ctx.strokeStyle = `rgba(58, 70, 84, ${alpha * fade})`;
-      ctx.lineWidth = 2.0 + Math.min(speed / 18, 1) * 1.8;
+      const alpha = (0.45 + Math.min(speed / 14, 1) * 0.4) * fade;
+      let bucket = Math.floor(alpha / 0.22);
+      if (!Number.isFinite(bucket)) bucket = 0;
+      bucket = Math.max(0, Math.min(3, bucket));
+      segments[bucket].push(x0, y0, x1, y1);
+    }
+
+    for (let bucket = 0; bucket < segments.length; bucket += 1) {
+      const segment = segments[bucket];
+      if (!segment.length) continue;
+      ctx.strokeStyle = `rgba(58, 70, 84, ${0.22 + bucket * 0.2})`;
       ctx.beginPath();
-      ctx.moveTo(x0, y0);
-      ctx.lineTo(x1, y1);
+      for (let i = 0; i < segment.length; i += 4) {
+        ctx.moveTo(segment[i], segment[i + 1]);
+        ctx.lineTo(segment[i + 2], segment[i + 3]);
+      }
       ctx.stroke();
     }
 
