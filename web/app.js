@@ -150,8 +150,8 @@ function buildMap() {
         },
       ],
     },
-    center: [30.3, 57.5],
-    zoom: 3,
+    center: state.view ? state.view.center : [30.3, 57.5],
+    zoom: state.view ? state.view.zoom : 3,
     maxZoom: 9,
     attributionControl: { compact: true },
   });
@@ -366,6 +366,14 @@ async function loadRun() {
     wind.enabled = true;
   }
 
+  const view = {
+    center: [Number(params.get("lon") ?? 30.3), Number(params.get("lat") ?? 57.5)],
+    zoom: Number(params.get("zoom") ?? 3),
+  };
+  if (!Number.isFinite(view.center[0]) || !Number.isFinite(view.center[1])) view.center = [30.3, 57.5];
+  if (!Number.isFinite(view.zoom)) view.zoom = 3;
+  state.view = view;
+
   wind.step = -1;
   if (!map) {
     buildMap();
@@ -382,6 +390,7 @@ async function loadRun() {
   } else {
     renderLayerButtons();
     applyLayer();
+    if (state.view) map.jumpTo({ center: state.view.center, zoom: state.view.zoom });
   }
   updateTimeLabel();
   renderTicks();

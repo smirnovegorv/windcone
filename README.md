@@ -239,6 +239,9 @@ The time slider shows the calendar date and the UTC hour, with a clickable tick 
 model step and a hint that the model only produces fixed six-hour steps
 (шаг модели 6 ч) — you cannot pick an arbitrary hour.
 
+The URL carries the view, so a link can point at a specific picture:
+`?layer=msl&step=2&lat=59&lon=-25&zoom=4&wind=1`.
+
 The «ветер» toggle overlays animated wind particles. The server packs the global
 u/v field into an RGBA texture (/v1/runs/{id}/windfield/{step}.png: R = u, G = v),
 decoded in the browser into a float grid. A canvas layer above the map moves a few
