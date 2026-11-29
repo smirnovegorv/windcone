@@ -58,6 +58,29 @@ Sources: `ifs` (ECMWF open data through Earth2Studio, no API key), `gfs`, and
 Sea-ice concentration (`sic`) is absent from ECMWF open data. Windcone fills it
 with zeros and records the substitution in `meta.json`.
 
+## Rendering
+
+The API renders map tiles on demand and caches them in `runs/<id>/tiles/`, keyed by
+layer, step, unit, zoom, tile and `TILE_VERSION` (bumped whenever the renderer
+changes so stale tiles are ignored).
+
+```
+tiles.py       colour layers: bilinear sample of the 0.25° field, colormap, PNG
+isobars.py     pressure: contours, inline labels, L/H centres
+api.py         /tiles/... (PNG) and /windfield/... (packed u/v)
+web/wind.js    particles, drawn on a canvas above the map
+```
+
+Isobars are drawn on a canvas expanded by `MARGIN` pixels and cropped to the tile,
+so lines continue across tile borders instead of breaking at 256 px. Pressure
+centres are found once per step on the full field (`isobars.find_extremes`, cached
+with `lru_cache`) and each tile draws only the centres that fall inside it.
+
+The wind field is packed into RGBA (`R = u * 4 + 128`, `G = v * 4 + 128`) and
+decoded in the browser into a float grid. Particles live in Web Mercator
+coordinates, move along the wind with a compressed (square-root) speed, leave a
+fading trail, and are drawn in four batched stroke passes per frame.
+
 ## What we deliberately do not do
 
 - own model wrappers (Earth2Studio already unifies them);

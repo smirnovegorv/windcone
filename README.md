@@ -5,7 +5,33 @@
 Self-hosted global AI weather forecasts on your own GPU. One compose file, one
 button, real ECMWF initial conditions.
 
-![windcone map](assets/map.png)
+## What you get
+
+- **A global 0.25° forecast** from Microsoft Aurora 1.5, initialised with real
+  ECMWF IFS open data — no API key.
+- **Five layers** — temperature, wind, clouds, precipitation and pressure — rendered
+  as map tiles, with units you can switch in the header.
+- **Labelled isobars** and `L`/`H` markers at cyclone and anticyclone centres.
+- **Animated wind particles** that follow the real u/v field.
+- **A point panel**: click anywhere, see every variable for every step.
+- **One `docker compose`**, two images, no `make`, no cloud account.
+
+## Screenshots
+
+Real output from a run initialised with ECMWF IFS data (29 November 2026, 00 UTC).
+
+**Temperature** — the field sits on a muted OpenStreetMap basemap for orientation.
+
+![Temperature layer](docs/screenshots/01-temperature.jpg)
+
+**Wind** — the «ветер» toggle adds animated particles that follow the flow.
+
+![Wind particles](docs/screenshots/02-wind-particles.jpg)
+
+**Pressure** — every isobar carries its value, `L` marks a cyclone centre and `H`
+an anticyclone.
+
+![Pressure layer](docs/screenshots/03-pressure.jpg)
 
 ---
 
@@ -142,14 +168,14 @@ export WINDCONE_IFS_MIRROR=google   # aws | google | azure | ecmwf
 
 | Step | Expected |
 |---|---|
-| `./scripts/check.sh` | `16 passed`, then `проверка пройдена` |
+| `./scripts/check.sh` | `24 passed`, then `проверка пройдена` |
 | `windcone models` | two engines, weight status in the middle column |
 | `windcone run --model persistence --days 1` | a `.nc` file, 4 steps |
 | `curl localhost:8000/health` | `{"status":"ok","gpu":{...}}` |
 | `curl localhost:8000/v1/runs` | list with your run |
 | `.../v1/runs/<id>/point?lat=59.85&lon=30.14` | nearest grid point and a series |
 | `.../v1/runs/<id>/tiles/t2m/0/2/2/1.png` | a PNG tile |
-| Browser | map, five layer chips, slider, legend, click opens the point panel |
+| Browser | map, five layer chips, labelled pressure, wind toggle, slider, point panel |
 
 ## If something fails
 
@@ -198,10 +224,11 @@ export WINDCONE_IFS_MIRROR=google   # aws | google | azure | ecmwf
 
 Layers: temperature (`t2m`), wind (`u10m`/`v10m`), clouds (`tcc`), precipitation
 (`tp1h`), pressure isobars (`msl`). The pressure layer draws contour labels and
-marks cyclone and anticyclone centres: a point qualifies as `L`/`H` when it is a
+marks cyclone and anticyclone centres. A point qualifies as `L`/`H` when it is a
 local minimum/maximum of the mean sea level pressure inside a roughly 10-degree
-neighbourhood and differs from that neighbourhood by at least 6 hPa, which means
-a closed isobar encloses it. Units: °C/°F, м/с, км/ч, миль/ч, узлы, мм/ч,
+neighbourhood and differs from that neighbourhood by at least 5 hPa (lows) or
+3 hPa (highs) — enough for a closed isobar to enclose it. Highs get the gentler
+threshold because broad anticyclones have weaker gradients. Units: °C/°F, м/с, км/ч, миль/ч, узлы, мм/ч,
 дюйм/ч, гПа, мм рт. ст., дюйм рт. ст.
 
 Tiles are 256×256 PNGs rendered per zoom level from the 0.25° field and cached on
