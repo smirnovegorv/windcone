@@ -208,11 +208,13 @@ The time slider shows the calendar date and the UTC hour, with a clickable tick 
 model step and a hint that the model only produces fixed six-hour steps
 (шаг модели 6 ч) — you cannot pick an arbitrary hour.
 
-The «ветер» toggle overlays animated wind streaks. The server packs the global u/v
-field into an RGBA texture (/v1/runs/{id}/windfield/{step}.png: R = u, G = v),
-and a MapLibre custom layer animates a screen-space noise field advected by the
-wind. No particle state and no per-frame CPU work — one fragment shader, paused
-when the tab is hidden.
+The «ветер» toggle overlays animated wind particles. The server packs the global
+u/v field into an RGBA texture (/v1/runs/{id}/windfield/{step}.png: R = u, G = v),
+decoded in the browser into a float grid. A canvas layer above the map moves a few
+thousand particles through that field; each leaves a short trail that fades out, so
+the flow reads like moving air rather than arrows. Particles live in Web Mercator
+coordinates, so they stay anchored while the map is panned, and the loop stops when
+the tab is hidden.
 
 # Downloading weights
 

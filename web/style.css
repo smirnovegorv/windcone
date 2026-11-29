@@ -18,6 +18,7 @@ body {
 }
 
 #map { position: absolute; inset: 0; }
+#wind-canvas { position: absolute; inset: 0; pointer-events: none; z-index: 5; }
 
 .panel {
   position: absolute;
