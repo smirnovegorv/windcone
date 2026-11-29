@@ -154,6 +154,8 @@ function buildMap() {
     console.error(error);
   }
   map.on("resize", () => wind.particles && wind.particles.resize());
+  // trails are drawn in screen space, so any camera move makes them stale
+  map.on("move", () => wind.particles && wind.particles.clear());
 
   map.on("click", async (event) => {
     const { lat, lng } = event.lngLat;

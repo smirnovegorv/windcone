@@ -90,7 +90,7 @@ class WindParticles {
     particle.x = box.left + Math.random() * (box.right - box.left);
     particle.y = box.top + Math.random() * (box.bottom - box.top);
     particle.age = 0;
-    particle.life = 1.6 + Math.random() * 2.6;
+    particle.life = 0.45 + Math.random() * 0.45;
     particle.tail = 0;
   }
 
@@ -121,7 +121,7 @@ class WindParticles {
 
     // fade the previous frame's trails without darkening the map below
     ctx.globalCompositeOperation = "destination-out";
-    ctx.fillStyle = "rgba(0, 0, 0, 0.02)";
+    ctx.fillStyle = "rgba(0, 0, 0, 0.09)";
     ctx.fillRect(0, 0, this.width, this.height);
     ctx.globalCompositeOperation = "source-over";
 
@@ -152,9 +152,9 @@ class WindParticles {
       }
 
       const fade = Math.min(1, particle.age / 0.25) * Math.min(1, (particle.life - particle.age) / 0.4);
-      const alpha = 0.32 + Math.min(speed / 14, 1) * 0.5;
+      const alpha = 0.38 + Math.min(speed / 14, 1) * 0.5;
       ctx.strokeStyle = `rgba(10, 20, 32, ${alpha * fade})`;
-      ctx.lineWidth = 1.1 + Math.min(speed / 18, 1) * 1.2;
+      ctx.lineWidth = 2.0 + Math.min(speed / 18, 1) * 1.8;
       ctx.beginPath();
       ctx.moveTo(x0, y0);
       ctx.lineTo(x1, y1);
@@ -171,6 +171,10 @@ class WindParticles {
     this.resize();
     this.seed();
     this.rafId = requestAnimationFrame((time) => this.step(time));
+  }
+
+  clear() {
+    this.ctx.clearRect(0, 0, this.width, this.height);
   }
 
   stop() {
