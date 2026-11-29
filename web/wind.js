@@ -90,7 +90,7 @@ class WindParticles {
     particle.x = box.left + Math.random() * (box.right - box.left);
     particle.y = box.top + Math.random() * (box.bottom - box.top);
     particle.age = 0;
-    particle.life = 0.45 + Math.random() * 0.45;
+    particle.life = 0.55 + Math.random() * 0.55;
     particle.tail = 0;
   }
 
@@ -114,6 +114,17 @@ class WindParticles {
 
   step(now) {
     if (!this.running) return;
+    try {
+      this._frame(now);
+    } catch (error) {
+      const element = document.getElementById("run-info");
+      if (element) element.textContent = "wind frame: " + error.message;
+      console.error(error);
+      this.rafId = requestAnimationFrame((time) => this.step(time));
+    }
+  }
+
+  _frame(now) {
     const dt = Math.min(0.05, (now - this.last) / 1000 || 0.016);
     this.last = now;
     const box = this.bounds();
@@ -121,24 +132,33 @@ class WindParticles {
 
     // fade the previous frame's trails without darkening the map below
     ctx.globalCompositeOperation = "destination-out";
-    ctx.fillStyle = "rgba(0, 0, 0, 0.09)";
+    ctx.fillStyle = "rgba(0, 0, 0, 0.07)";
     ctx.fillRect(0, 0, this.width, this.height);
     ctx.globalCompositeOperation = "source-over";
 
     ctx.lineCap = "round";
+    ctx.shadowBlur = 3;
+    ctx.shadowColor = "rgba(58, 70, 84, 0.55)";
 
     for (const particle of this.particles) {
       particle.age += dt;
       const [u, v] = this.sample(particle.x, particle.y);
       const speed = Math.hypot(u, v);
+      if (!(speed > 0.05)) {
+        // calm spot: respawn instead of dividing by zero and poisoning the particle
+        this.spawn(particle, box);
+        continue;
+      }
 
       const latRad = Math.atan(Math.sinh(Math.PI * (1 - 2 * particle.y)));
       const cosLat = Math.max(Math.cos(latRad), 0.15);
       // Real wind moves metres per second; on a continental map that is a fraction
       // of a pixel. Exaggerate it to a visible screen speed and keep the direction.
-      const scale = 5.5e-3;
-      const dx = (u / cosLat) * scale * dt;
-      const dy = -v * scale * dt;
+      // Compress the speed with a square root: 5 m/s and 20 m/s look closer
+      // in the eye, and strong cyclones stop outrunning the map.
+      const step = Math.sqrt(Math.max(speed, 0.05)) * 5.0e-3;
+      const dx = (u / speed) * step * dt / cosLat;
+      const dy = -(v / speed) * step * dt;
 
       const [x0, y0] = this.toScreen(particle.x, particle.y, box);
       particle.x += dx;
@@ -152,8 +172,8 @@ class WindParticles {
       }
 
       const fade = Math.min(1, particle.age / 0.25) * Math.min(1, (particle.life - particle.age) / 0.4);
-      const alpha = 0.38 + Math.min(speed / 14, 1) * 0.5;
-      ctx.strokeStyle = `rgba(10, 20, 32, ${alpha * fade})`;
+      const alpha = 0.45 + Math.min(speed / 14, 1) * 0.4;
+      ctx.strokeStyle = `rgba(58, 70, 84, ${alpha * fade})`;
       ctx.lineWidth = 2.0 + Math.min(speed / 18, 1) * 1.8;
       ctx.beginPath();
       ctx.moveTo(x0, y0);

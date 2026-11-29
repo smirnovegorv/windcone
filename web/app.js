@@ -94,9 +94,20 @@ function setWindEnabled(enabled) {
   wind.enabled = enabled;
   if (!wind.particles) return;
   if (enabled) {
-    loadWindField(state.step).then(() => {
-      if (wind.enabled) wind.particles.start();
-    });
+    loadWindField(state.step)
+      .then(() => {
+        if (!wind.enabled) return;
+        try {
+          wind.particles.start();
+        } catch (error) {
+          $("run-info").textContent = "wind start: " + error.message;
+          console.error(error);
+        }
+      })
+      .catch((error) => {
+        $("run-info").textContent = "wind load: " + error.message;
+        console.error(error);
+      });
   } else {
     wind.particles.stop();
   }
