@@ -11,8 +11,9 @@ from . import tiles as _t
 from .tiles import LAYERS, MARGIN, TILE, _convert, _expanded_bounds, _sample
 
 
-def find_extremes(field: np.ndarray, *, window: int = 41, delta_pa: float = 600.0,
-                  max_points: int = 8) -> list[tuple[int, int, str, float]]:
+def find_extremes(field: np.ndarray, *, window: int = 41, delta_low_pa: float = 500.0,
+                  delta_high_pa: float = 300.0,
+                  max_points: int = 10) -> list[tuple[int, int, str, float]]:
     """Local pressure extrema strong enough to be enclosed by a closed isobar.
 
     A point qualifies when it is the strict local min/max inside a `window`
@@ -28,9 +29,9 @@ def find_extremes(field: np.ndarray, *, window: int = 41, delta_pa: float = 600.
     candidates: list[tuple[int, int, str, float]] = []
     for row, col in np.argwhere(low | high):
         value = float(smooth[row, col])
-        if low[row, col] and mean[row, col] - value >= delta_pa:
+        if low[row, col] and mean[row, col] - value >= delta_low_pa:
             candidates.append((int(row), int(col), "L", value))
-        elif high[row, col] and value - mean[row, col] >= delta_pa:
+        elif high[row, col] and value - mean[row, col] >= delta_high_pa:
             candidates.append((int(row), int(col), "H", value))
 
     # keep the strongest extrema, one per neighbourhood
