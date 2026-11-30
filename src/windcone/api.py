@@ -84,7 +84,8 @@ def health() -> dict[str, Any]:
 
 @app.get("/v1/models")
 def models() -> dict[str, Any]:
-    return {"models": [spec.as_dict() for spec in REGISTRY.values()]}
+    return {"models": [{**spec.as_dict(), "days_limit": day_limit(spec, settings)}
+                       for spec in REGISTRY.values()]}
 
 
 @app.post("/v1/jobs")

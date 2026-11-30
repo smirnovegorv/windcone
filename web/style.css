@@ -31,7 +31,7 @@ body {
 
 .top {
   top: 14px; left: 14px; right: 14px;
-  display: flex; align-items: center; gap: 18px;
+  display: flex; align-items: center; gap: 14px;
   padding: 10px 16px;
   flex-wrap: wrap;
 }
@@ -144,6 +144,8 @@ input[type=range]::-moz-range-thumb {
   display: flex; justify-content: space-between;
   font-size: 11px; color: var(--muted); margin-top: 4px;
 }
+
+.attrib { font-size: 10px; color: var(--muted); white-space: nowrap; padding-bottom: 6px; }
 
 /* ---------------------------------------------------------------- popups */
 .popup {

@@ -7,12 +7,13 @@ button, real ECMWF initial conditions.
 
 ## Screenshots
 
-Real output from a run initialised with ECMWF IFS data (29 November 2026, 00 UTC),
+Real output from a run initialised with ECMWF IFS data (29 November 2026, 06 UTC),
 on the muted OpenStreetMap basemap.
 
 ![Temperature layer](docs/screenshots/01-temperature.jpg)
 
-Temperature over Europe. Five layers, switchable units, a point panel on click.
+Temperature over Europe: cold air over the Baltic, +10 °C in the Mediterranean.
+Five layers, switchable units, a point panel on click.
 
 ![Wind particles](docs/screenshots/02-wind-particles.jpg)
 
@@ -20,8 +21,8 @@ Temperature over Europe. Five layers, switchable units, a point panel on click.
 
 ![Pressure layer](docs/screenshots/03-pressure.jpg)
 
-«Давление» draws labelled isobars, with `L` at a cyclone centre and `H` at an
-anticyclone.
+«Давление» draws labelled isobars and marks the cyclone centre over Iceland with
+`L`.
 
 ## What you get
 
@@ -52,8 +53,8 @@ cd windcone
 
 The script builds the base image (Python + PyTorch), builds the engine and web
 images, downloads the Aurora weights once, and starts both containers. Open
-<http://localhost:8080> and press «Обновить»; the first forecast takes about
-13 minutes on a 16 GB card.
+<http://localhost:8080>, choose a horizon and press «Обновить»; the first forecast
+takes about 13 minutes on a 16 GB card.
 
 ### Local virtual environment
 
@@ -104,6 +105,9 @@ Native Windows Python is not supported: Earth2Studio and Aurora target Linux.
 Layers: temperature (`t2m`), wind (`u10m`/`v10m`), clouds (`tcc`), precipitation
 (`tp1h`), pressure (`msl`). Units switch in the header: °C/°F, м/с, км/ч,
 миль/ч, узлы, мм/ч, дюйм/ч, гПа, мм рт. ст., дюйм рт. ст.
+
+«Обновить» starts a new forecast; the «Срок» selector next to it picks its length
+in days, up to `WINDCONE_MAX_DAYS`.
 
 The time slider has one tick per model step. Aurora produces fixed six-hour
 steps, so intermediate hours cannot be requested; the date and UTC hour are

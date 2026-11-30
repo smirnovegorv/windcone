@@ -153,7 +153,7 @@ function buildMap() {
     center: state.view ? state.view.center : [30.3, 57.5],
     zoom: state.view ? state.view.zoom : 3,
     maxZoom: 9,
-    attributionControl: { compact: true },
+    attributionControl: false,
   });
 
   map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
@@ -335,27 +335,42 @@ const STAGE_LABELS = {
 };
 
 async function refreshForecast() {
+  const days = Number($("days").value) || 1;
   $("refresh").disabled = true;
+  $("days").disabled = true;
   $("run-info").textContent = "запускаю прогноз…";
-  const job = await api("/v1/jobs", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ model_id: "aurora-1.5-6h", days: 1, source: "ifs" }),
-  });
-  for (;;) {
-    await new Promise((resolve) => setTimeout(resolve, 4000));
-    const status = await api(`/v1/jobs/${job.job_id}`);
-    const stage = STAGE_LABELS[status.stage] || status.stage;
-    $("run-info").textContent = `прогноз: ${stage} ${Math.round((status.progress || 0) * 100)}%`;
-    if (status.state === "done") break;
-    if (status.state === "failed") {
-      $("run-info").textContent = "ошибка: " + (status.error || "");
-      $("refresh").disabled = false;
-      return;
+  try {
+    const job = await api("/v1/jobs", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ model_id: "aurora-1.5-6h", days, source: "ifs" }),
+    });
+    for (;;) {
+      await new Promise((resolve) => setTimeout(resolve, 4000));
+      const status = await api(`/v1/jobs/${job.job_id}`);
+      const stage = STAGE_LABELS[status.stage] || status.stage;
+      $("run-info").textContent = `прогноз: ${stage} ${Math.round((status.progress || 0) * 100)}%`;
+      if (status.state === "done") break;
+      if (status.state === "failed") {
+        $("run-info").textContent = "ошибка: " + (status.error || "");
+        return;
+      }
     }
+    await loadRun();
+  } finally {
+    $("refresh").disabled = false;
+    $("days").disabled = $("days").options.length < 2;
   }
-  $("refresh").disabled = false;
-  await loadRun();
+}
+
+async function loadDaysOptions() {
+  const { models } = await api("/v1/models");
+  const target = models.find((m) => m.model_id === "aurora-1.5-6h") || models[0];
+  const limit = Math.max(1, (target && target.days_limit) || 1);
+  $("days").innerHTML = Array.from({ length: limit }, (_, i) => i + 1)
+    .map((n) => `<option value="${n}">${n} сут</option>`)
+    .join("");
+  $("days").disabled = limit < 2;
 }
 
 async function loadRun() {
@@ -426,7 +441,10 @@ $("refresh").addEventListener("click", () => refreshForecast().catch((error) => 
 }));
 
 detectApi()
-  .then(loadRun)
+  .then(() => Promise.all([
+    loadRun(),
+    loadDaysOptions().catch((error) => console.error("days:", error)),
+  ]))
   .catch((error) => {
     $("run-info").textContent = "нет данных: " + error.message;
   });

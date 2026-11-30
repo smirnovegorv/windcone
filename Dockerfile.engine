@@ -8,10 +8,12 @@ FROM ${BASE}
 ARG EXTRAS=aurora,data
 
 WORKDIR /app
+# Heavy dependencies first: this layer survives source changes and rebuilds fast.
 COPY pyproject.toml README.md ./
+RUN pip install "earth2studio[${EXTRAS}]"
+
 COPY src ./src
-RUN pip install . \
-    && pip install "earth2studio[${EXTRAS}]"
+RUN pip install .
 
 ENV WINDCONE_DATA=/data \
     MPLCONFIGDIR=/tmp/matplotlib

@@ -28,8 +28,11 @@
       <input type="checkbox" id="wind-toggle">
       <span>ветер</span>
     </label>
-    <label class="units-label">Единицы
+    <label class="units-label" title="Единицы измерения">
       <select id="units"></select>
+    </label>
+    <label class="units-label" title="Срок нового прогноза">Срок
+      <select id="days"></select>
     </label>
     <button id="refresh" class="ghost" title="Запустить новый прогноз">Обновить</button>
   </div>
@@ -51,6 +54,7 @@
     <div class="legend-bar" id="legend-bar"></div>
     <div class="legend-scale"><span id="legend-min"></span><span id="legend-label"></span><span id="legend-max"></span></div>
   </div>
+  <div class="attrib" title="Подложка карты">© OpenStreetMap</div>
 </footer>
 
 <div class="panel popup hidden" id="point-panel">
