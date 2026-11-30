@@ -14,7 +14,7 @@ from . import ic, store
 from .config import Settings
 from .models import ModelSpec, get_spec, load_model
 
-Progress = Callable[[str, float], None]
+Progress = Callable[..., None]
 
 
 @dataclass(frozen=True)
@@ -64,7 +64,7 @@ def _step_to_dataset(step: xr.DataArray, init_time: datetime) -> xr.Dataset:
 
 def run_forecast(spec: JobSpec, settings: Settings, progress: Progress | None = None) -> Path:
     """Run one forecast and return the path to its NetCDF artifact."""
-    report: Progress = progress or (lambda stage, frac: None)
+    report: Progress = progress or (lambda stage, frac, **extra: None)
     model_spec = get_spec(spec.model_id)
     limit = day_limit(model_spec, settings)
     if spec.days > limit:
@@ -90,7 +90,10 @@ def run_forecast(spec: JobSpec, settings: Settings, progress: Progress | None = 
     for index in range(steps):
         step = next(iterator)
         frames.append(_step_to_dataset(step, actual_init))
-        report("rolling_out", 0.15 + 0.75 * (index + 1) / steps)
+        # The iterator only reports whole steps, so step/step count is the finest
+        # progress the engine can give; the caller extrapolates the rest.
+        report("rolling_out", 0.15 + 0.75 * (index + 1) / steps,
+               step=index + 1, steps=steps)
 
     forecast = xr.concat(frames, dim="time")
     forecast = xr.Dataset({name: xr.DataArray(_to_numpy(var), dims=var.dims,

@@ -115,9 +115,10 @@ Layers: temperature (`t2m`), wind (`u10m`/`v10m`), clouds (`tcc`), precipitation
 миль/ч, узлы, мм/ч, дюйм/ч, гПа, мм рт. ст., дюйм рт. ст.
 
 «Обновить прогноз» opens a dialog: model, UTC cycle and horizon. The same window
-then shows the job stage by stage with a log underneath, and can be minimised; the
-status pill in the header brings it back. One forecast occupies the GPU at a time,
-so a second request waits in the queue.
+then shows the job stage by stage — the step being computed and the estimated time
+left — with a log underneath, and can be minimised; the status pill in the header
+brings it back. One forecast occupies the GPU at a time, so a second request waits
+in the queue.
 
 The time slider has one tick per model step. Aurora produces fixed six-hour
 steps, so intermediate hours cannot be requested; the date and UTC hour are

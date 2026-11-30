@@ -53,8 +53,10 @@ def _cmd_run(args: argparse.Namespace) -> None:
     init = (datetime.fromisoformat(args.init).replace(tzinfo=timezone.utc)
             if args.init else datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0))
 
-    def progress(stage: str, fraction: float) -> None:
-        print(f"  [{fraction * 100:5.1f}%] {stage}", flush=True)
+    def progress(stage: str, fraction: float, **extra) -> None:
+        step, steps = extra.get("step"), extra.get("steps")
+        detail = f" шаг {step}/{steps}" if step and steps else ""
+        print(f"  [{fraction * 100:5.1f}%] {stage}{detail}", flush=True)
 
     artifact = run_forecast(JobSpec(args.model, init, args.days, args.source), settings, progress)
     print(json.dumps({"artifact": str(artifact), "run_id": artifact.parent.name}, indent=2))

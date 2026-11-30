@@ -25,7 +25,7 @@ def test_persistence_end_to_end(tmp_path):
     artifact = run_forecast(
         JobSpec("persistence", datetime(2026, 11, 24, 6, tzinfo=timezone.utc), days=1),
         settings,
-        lambda stage, frac: stages.append(stage),
+        lambda stage, frac, **extra: stages.append(stage),
     )
 
     assert artifact.exists()

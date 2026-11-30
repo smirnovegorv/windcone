@@ -347,7 +347,10 @@ const STEP_OF = {
 const MONTHS = ["янв", "фев", "мар", "апр", "мая", "июн", "июл", "авг", "сен", "окт", "ноя", "дек"];
 
 const MODELS = [];
-const job = { id: null, state: "idle", stage: "", progress: 0, error: null, log: [], seen: 0 };
+const job = {
+  id: null, state: "idle", stage: "", progress: 0, error: null, log: [], seen: 0,
+  step: null, steps: null, step_seconds: null, eta_seconds: null, etaAt: null,
+};
 
 function jobActive() {
   return job.state === "queued" || job.state === "running";
@@ -423,28 +426,83 @@ function renderJobPanel() {
     return `<li class="${state}">${label}</li>`;
   }).join("");
 
-  const percent = Math.round((job.progress || 0) * 100);
+  renderJobBody();
+  renderJobLog();
+}
+
+// The engine reports one completed step at a time, so the bar advances in steps;
+// between them it is estimated from the measured duration of the previous ones.
+function displayedProgress() {
+  const base = job.progress || 0;
+  if (!jobActive() || job.stage !== "rolling_out" || !job.step || !job.steps || !job.step_seconds) {
+    return base;
+  }
+  const since = Math.max(0, (Date.now() - (job.etaAt || Date.now())) / 1000);
+  const within = Math.min(1, since / job.step_seconds);
+  return Math.min(0.9, base + (0.75 / job.steps) * within);
+}
+
+function etaLeft() {
+  if (!jobActive() || job.eta_seconds === null || job.eta_seconds === undefined) return null;
+  const since = Math.max(0, (Date.now() - (job.etaAt || Date.now())) / 1000);
+  return Math.max(0, job.eta_seconds - since);
+}
+
+function mmss(seconds) {
+  const total = Math.max(0, Math.round(seconds));
+  const minutes = Math.floor(total / 60);
+  const rest = total % 60;
+  if (minutes >= 60) {
+    const hours = Math.floor(minutes / 60);
+    return `${hours}:${String(minutes % 60).padStart(2, "0")}:${String(rest).padStart(2, "0")}`;
+  }
+  return `${minutes}:${String(rest).padStart(2, "0")}`;
+}
+
+function stateText() {
+  if (job.state === "failed") return "ошибка";
+  if (job.state === "done") return "готово";
+  const stage = STAGE_TEXT[job.stage] || job.stage;
+  return job.step && job.steps ? `${stage} · шаг ${job.step} из ${job.steps}` : stage;
+}
+
+function renderJobBody() {
+  const percent = Math.min(100, Math.round(displayedProgress() * 100));
   const indeterminate = jobActive() && job.stage === "downloading_ifs";
   $("job-bar").classList.toggle("indeterminate", indeterminate);
-  $("job-bar").style.width = indeterminate ? "100%" : `${percent}%`;
   $("job-bar").classList.toggle("failed", job.state === "failed");
+  $("job-bar").style.width = indeterminate ? "100%" : `${percent}%`;
   $("job-percent").textContent = `${percent}%`;
-  $("job-state").textContent = job.state === "failed"
-    ? "ошибка"
-    : (job.state === "done" ? "готово" : (STAGE_TEXT[job.stage] || job.stage));
-  $("job-elapsed").textContent = elapsedText();
-  renderJobLog();
+  $("job-state").textContent = stateText();
+
+  const left = etaLeft();
+  const eta = left === null ? "" : (left < 1 ? " · меньше минуты" : ` · осталось ~${mmss(left)}`);
+  $("job-elapsed").textContent = elapsedText() + eta;
+}
+
+let jobTimer = null;
+
+function jobWatch() {
+  if (jobTimer) return;
+  jobTimer = setInterval(() => {
+    if (!jobActive()) {
+      jobUnwatch();
+      return;
+    }
+    renderJobBody();
+  }, 500);
+}
+
+function jobUnwatch() {
+  if (jobTimer) clearInterval(jobTimer);
+  jobTimer = null;
 }
 
 function elapsedText() {
   if (!job.started_at) return "";
   const started = new Date(job.started_at);
   if (Number.isNaN(started.getTime())) return "";
-  const seconds = Math.max(0, Math.round((Date.now() - started.getTime()) / 1000));
-  const minutes = Math.floor(seconds / 60);
-  const hours = Math.floor(minutes / 60);
-  if (hours) return `${hours}:${String(minutes % 60).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;
-  return `${minutes}:${String(seconds % 60).padStart(2, "0")}`;
+  return mmss((Date.now() - started.getTime()) / 1000);
 }
 
 function renderJobLog() {
@@ -483,12 +541,18 @@ function updateChip() {
 }
 
 function resetJob() {
+  jobUnwatch();
   job.id = null;
   job.state = "idle";
   job.stage = "";
   job.progress = 0;
   job.error = null;
   job.started_at = null;
+  job.step = null;
+  job.steps = null;
+  job.step_seconds = null;
+  job.eta_seconds = null;
+  job.etaAt = null;
   job.log = [];
   job.seen = 0;
   sessionStorage.removeItem(JOB_KEY);
@@ -515,6 +579,11 @@ async function startJob(event) {
   job.progress = 0;
   job.error = null;
   job.started_at = null;
+  job.step = null;
+  job.steps = null;
+  job.step_seconds = null;
+  job.eta_seconds = null;
+  job.etaAt = null;
   job.log = [];
   job.seen = 0;
   $("job-log").textContent = "";
@@ -547,6 +616,7 @@ async function pollJob() {
     job.progress = status.progress || 0;
     job.error = status.error || null;
     job.started_at = status.started_at || job.started_at;
+    applyTiming(status);
     job.log = status.log || [];
   } catch (error) {
     job.log = job.log.concat([{
@@ -557,13 +627,23 @@ async function pollJob() {
   updateChip();
   renderJobPanel();
   if (jobActive()) {
+    jobWatch();
     setTimeout(pollJob, 1500);
     return;
   }
+  jobUnwatch();
   if (job.state === "done") await loadRun();
 }
 
 const JOB_KEY = "windcone.job";
+
+function applyTiming(status) {
+  job.step = status.step || null;
+  job.steps = status.steps || null;
+  job.step_seconds = status.step_seconds || null;
+  job.eta_seconds = status.eta_seconds === undefined ? null : status.eta_seconds;
+  job.etaAt = status.eta_set_at ? new Date(status.eta_set_at).getTime() : null;
+}
 
 function applyJobStatus(status) {
   job.id = status.job_id;
@@ -571,6 +651,7 @@ function applyJobStatus(status) {
   job.stage = status.stage;
   job.progress = status.progress || 0;
   job.started_at = status.started_at || null;
+  applyTiming(status);
   job.log = status.log || [];
   job.seen = 0;
 }

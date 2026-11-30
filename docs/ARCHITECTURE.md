@@ -19,8 +19,13 @@ runner.run_forecast(spec)  the only boundary of the system
 
 `run_forecast(spec, settings)` returns the path of a NetCDF file. The API calls it
 in a worker thread, one job at a time, because the process owns the GPU; a second
-request waits in `queued`. Each job keeps a short log — stages, per-step progress,
-errors — that `/v1/jobs/{id}` returns and the refresh dialog renders.
+request waits in `queued`. Each job keeps a short log — stages, steps, errors —
+that `/v1/jobs/{id}` returns and the refresh dialog renders.
+
+Earth2Studio yields only completed steps, so that is the finest progress the engine
+can report. The API turns the callbacks into `step`/`steps`, measures the average
+step time and exposes `eta_seconds` with the moment it was computed; the dialog
+counts the estimate down between polls and fills the bar inside the current step.
 
 ## Engines
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import threading
+import time
 import uuid
 from datetime import datetime, timezone
 from functools import lru_cache
@@ -67,12 +68,39 @@ def _log(job_id: str, text: str, level: str = "info") -> None:
 
 
 def _worker(job_id: str, spec: JobSpec) -> None:
-    def progress(stage: str, fraction: float) -> None:
+    rollout_start: float | None = None
+
+    def progress(stage: str, fraction: float, **detail: Any) -> None:
+        nonlocal rollout_start
+        now = time.monotonic()
         with _LOCK:
             previous = JOBS[job_id].get("stage")
-        _update(job_id, stage=stage, progress=round(fraction, 3))
+
+        fields: dict[str, Any] = {"stage": stage, "progress": round(fraction, 3)}
+        step, steps = detail.get("step"), detail.get("steps")
+        per_step: float | None = None
         if stage == "rolling_out":
-            _log(job_id, f"{STAGE_TEXT[stage]}: {fraction * 100:.0f}%")
+            if step and steps:
+                if rollout_start is None:
+                    rollout_start = now
+                per_step = (now - rollout_start) / step
+                fields.update(
+                    step=step,
+                    steps=steps,
+                    step_seconds=round(per_step, 1),
+                    eta_seconds=int(round((steps - step) * per_step)),
+                    eta_set_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                )
+            else:
+                rollout_start = now
+        _update(job_id, **fields)
+
+        if stage == "rolling_out":
+            if step and steps and per_step is not None:
+                spent = f"{per_step:.0f}" if per_step >= 1 else "<1"
+                _log(job_id, f"шаг {step} из {steps} · {spent} с")
+            else:
+                _log(job_id, STAGE_TEXT[stage])
         elif stage != previous:
             _log(job_id, STAGE_TEXT.get(stage, stage))
 
@@ -88,8 +116,8 @@ def _worker(job_id: str, spec: JobSpec) -> None:
                 started_at=datetime.now(timezone.utc).isoformat(timespec="seconds"))
         try:
             artifact = run_forecast(spec, settings, progress)
-            _update(job_id, state="done", progress=1.0, run_id=artifact.parent.name,
-                    artifact=str(artifact))
+            _update(job_id, state="done", progress=1.0, eta_seconds=0,
+                    run_id=artifact.parent.name, artifact=str(artifact))
             _log_actual_cycle(job_id, spec, artifact.parent)
             _log(job_id, f"готово: {artifact.parent.name}")
         except (ModelNotReady, ValueError) as exc:
