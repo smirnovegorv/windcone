@@ -14,7 +14,7 @@ services:
       WINDCONE_MAX_DAYS: "${WINDCONE_MAX_DAYS:-4}"
       WINDCONE_KEEP_RUNS: "${WINDCONE_KEEP_RUNS:-3}"
       WINDCONE_DEVICE: "${WINDCONE_DEVICE:-cuda}"
-      WINDCONE_IFS_MIRROR: "${WINDCONE_IFS_MIRROR:-aws}"
+      WINDCONE_IFS_MIRROR: "${WINDCONE_IFS_MIRROR:-google}"
     volumes:
       - windcone-data:/data
     ports:

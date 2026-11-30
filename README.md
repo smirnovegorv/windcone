@@ -7,7 +7,7 @@ button, real ECMWF initial conditions.
 
 ## Screenshots
 
-Real output from a run initialised with ECMWF IFS data (29 November 2026, 06 UTC),
+Real output from a run initialised with ECMWF IFS data (29 November 2026, 18 UTC),
 on the muted OpenStreetMap basemap.
 
 ![Temperature layer](docs/screenshots/01-temperature.jpg)
@@ -21,8 +21,15 @@ Five layers, switchable units, a point panel on click.
 
 ![Pressure layer](docs/screenshots/03-pressure.jpg)
 
-«Давление» draws labelled isobars and marks the cyclone centre over Iceland with
-`L`.
+«Давление» draws labelled isobars and marks cyclone centres with `L`.
+
+![Refresh dialog](docs/screenshots/04-refresh.jpg)
+
+«Обновить прогноз»: model, UTC cycle and horizon.
+
+![Running forecast](docs/screenshots/05-progress.jpg)
+
+The same window while the forecast runs: stages, progress and the log.
 
 ## What you get
 
@@ -32,6 +39,7 @@ Five layers, switchable units, a point panel on click.
 - labelled isobars and `L`/`H` markers at pressure centres;
 - animated wind particles driven by the forecast field;
 - a point panel: click anywhere, see every variable for every step;
+- an update dialog with model, cycle, horizon, progress and a live log;
 - one `docker compose`, two images, no `make`.
 
 ## Requirements
@@ -106,8 +114,10 @@ Layers: temperature (`t2m`), wind (`u10m`/`v10m`), clouds (`tcc`), precipitation
 (`tp1h`), pressure (`msl`). Units switch in the header: °C/°F, м/с, км/ч,
 миль/ч, узлы, мм/ч, дюйм/ч, гПа, мм рт. ст., дюйм рт. ст.
 
-«Обновить» starts a new forecast; the «Срок» selector next to it picks its length
-in days, up to `WINDCONE_MAX_DAYS`.
+«Обновить прогноз» opens a dialog: model, UTC cycle and horizon. The same window
+then shows the job stage by stage with a log underneath, and can be minimised; the
+status pill in the header brings it back. One forecast occupies the GPU at a time,
+so a second request waits in the queue.
 
 The time slider has one tick per model step. Aurora produces fixed six-hour
 steps, so intermediate hours cannot be requested; the date and UTC hour are
@@ -118,15 +128,17 @@ and precipitation for every step. «Все данные» shows all 90 variables
 
 On the pressure layer, every isobar is labelled, and `L`/`H` mark pressure
 centres: a point qualifies when it is the local minimum/maximum of the mean sea
-level pressure within roughly a 10° neighbourhood and differs from that
-neighbourhood by at least 5 hPa (lows) or 3 hPa (highs) — more than the 4 hPa
-contour interval, so a closed isobar encloses it.
+level pressure and differs from the surrounding 10° neighbourhood by at least
+4 hPa (lows) or 3 hPa (highs) — about one contour interval, so a closed isobar
+encloses it.
 
 The URL carries the view, so a link can point at a specific picture:
 
 ```
 ?layer=msl&step=2&lat=59&lon=-25&zoom=4&wind=1
 ```
+
+`?job=1` opens the forecast dialog on load, `?job=<id>` opens a finished job's log.
 
 Tiles are 256×256 PNGs rendered per zoom level from the 0.25° field and cached on
 disk; zooming does not stretch one big image. The «ветер» toggle overlays a
@@ -144,14 +156,14 @@ the same names work as environment variables for local runs.
 | `WINDCONE_MAX_DAYS` | `4` | longest forecast; each extra day holds more of the run in RAM |
 | `WINDCONE_KEEP_RUNS` | `3` | finished runs kept on disk, `0` keeps all |
 | `WINDCONE_DEVICE` | `cuda` | `cuda` or `cpu` |
-| `WINDCONE_IFS_MIRROR` | `aws` | `aws`, `google`, `azure` or `ecmwf` |
+| `WINDCONE_IFS_MIRROR` | `google` | `google`, `aws`, `azure` or `ecmwf`; AWS rate-limits bulk prefixes |
 | `WINDCONE_IFS_RETRIES` | `5` | retries per mirror request |
 | `WINDCONE_IFS_RETRY_AFTER` | `10` | seconds between retries |
 
-If the ECMWF mirror answers `503`, switch it:
+If one mirror answers `503`, switch to another:
 
 ```bash
-export WINDCONE_IFS_MIRROR=google
+export WINDCONE_IFS_MIRROR=azure
 ```
 
 ## CLI
@@ -172,9 +184,9 @@ export WINDCONE_IFS_MIRROR=google
 | Endpoint | Purpose |
 |---|---|
 | `GET /health` | status and GPU |
-| `GET /v1/models` | available engines |
-| `POST /v1/jobs` | `{model_id, days, source}` → job; one forecast runs at a time |
-| `GET /v1/jobs/{id}` | state, stage, progress |
+| `GET /v1/models` | engines, limits and whether weights are present |
+| `POST /v1/jobs` | `{model_id, days, source, init_time}` → job; one forecast runs at a time |
+| `GET /v1/jobs/{id}` | state, stage, progress, log |
 | `GET /v1/runs` | stored runs |
 | `GET /v1/runs/{id}` | run metadata |
 | `GET /v1/runs/{id}/layers` | layers and time steps |
@@ -204,6 +216,7 @@ export WINDCONE_IFS_MIRROR=google
 | `.../v1/runs/<id>/point?lat=59.85&lon=30.14` | nearest grid point and a series |
 | `.../v1/runs/<id>/tiles/t2m/0/2/2/1.png` | a PNG tile |
 | browser | map, five layers, labelled pressure, wind toggle, slider, point panel |
+| «Обновить прогноз» | dialog with model, cycle, horizon, progress and log |
 
 ## Troubleshooting
 
@@ -211,7 +224,7 @@ export WINDCONE_IFS_MIRROR=google
 |---|---|---|
 | `ModelNotReady` | weights are not downloaded | `windcone init --model aurora-1.5-6h` |
 | `SourceNotReady` | source not wired or cycle unpublished | `--source ifs`, or wait for the next cycle |
-| `503` from ECMWF | mirror overloaded | `export WINDCONE_IFS_MIRROR=google` |
+| `503` from ECMWF | mirror overloaded | `export WINDCONE_IFS_MIRROR=azure` |
 | Map is grey or empty | WebGL disabled in the browser | enable hardware acceleration |
 | Map is one colour | `persistence` or `synthetic` gives a constant field | run Aurora on IFS |
 | `docker compose` sees no GPU | Docker Desktop or the container toolkit is missing | check `nvidia-smi` inside the container |

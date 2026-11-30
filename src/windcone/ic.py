@@ -41,7 +41,7 @@ def _make_source(name: str):
     from earth2studio import data as e2s_data
 
     if name == "ifs":
-        mirror = os.environ.get("WINDCONE_IFS_MIRROR", "aws")
+        mirror = os.environ.get("WINDCONE_IFS_MIRROR", "google")
         retries = int(os.environ.get("WINDCONE_IFS_RETRIES", "5"))
         retry_after = int(os.environ.get("WINDCONE_IFS_RETRY_AFTER", "10"))
         return e2s_data.IFS(source=mirror, verbose=False,
@@ -85,7 +85,7 @@ def _cached_fetch(source_name: str, source, times: list[datetime], variables: li
 
 IFS_MIRRORS = {
     "google": "https://storage.googleapis.com/ecmwf-open-data",
-    "aws": "https://ecmwf-open-data.s3.amazonaws.com",
+    "aws": "https://ecmwf-forecasts.s3.eu-central-1.amazonaws.com",
 }
 
 
@@ -130,11 +130,14 @@ def from_source(model: Any, source_name: str, init_time: datetime, settings: Set
         raise SourceNotReady(f"{source_name}: ни одна переменная не найдена в источнике")
 
     # A cycle that is too fresh is not published yet; step back one cycle at a time.
+    # The last attempt skips the probe: if the probe itself is wrong, the fetch still
+    # happens instead of failing the whole run.
     last_error: Exception | None = None
     fetched = None
-    mirror = os.environ.get("WINDCONE_IFS_MIRROR", "aws")
-    for _ in range(4):
-        if source_name == "ifs" and _ifs_cycle_available(init_time, mirror) is False:
+    mirror = os.environ.get("WINDCONE_IFS_MIRROR", "google")
+    for attempt in range(4):
+        if (source_name == "ifs" and attempt < 3
+                and _ifs_cycle_available(init_time, mirror) is False):
             init_time = init_time - timedelta(hours=6)
             continue
         times = [init_time - timedelta(hours=6), init_time]
@@ -145,7 +148,8 @@ def from_source(model: Any, source_name: str, init_time: datetime, settings: Set
             last_error = exc
             init_time = init_time - timedelta(hours=6)
     if fetched is None:
-        raise SourceNotReady(f"{source_name}: цикл недоступен ({last_error})")
+        raise SourceNotReady(f"{source_name}: цикл {init_time:%Y-%m-%d %H:%M} UTC недоступен "
+                             f"({last_error or 'не опубликован'})")
 
     if "lat" in fetched.coords:
         fetched = fetched.isel(lat=slice(0, template.sizes["lat"]))

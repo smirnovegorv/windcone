@@ -19,7 +19,8 @@ runner.run_forecast(spec)  the only boundary of the system
 
 `run_forecast(spec, settings)` returns the path of a NetCDF file. The API calls it
 in a worker thread, one job at a time, because the process owns the GPU; a second
-request waits in `queued`.
+request waits in `queued`. Each job keeps a short log — stages, per-step progress,
+errors — that `/v1/jobs/{id}` returns and the refresh dialog renders.
 
 ## Engines
 

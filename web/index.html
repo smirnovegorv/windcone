@@ -21,6 +21,8 @@
     </div>
   </div>
 
+  <button id="job-chip" class="job-chip hidden" title="Открыть окно прогноза">прогноз</button>
+
   <div class="layers" id="layers"></div>
 
   <div class="controls">
@@ -31,10 +33,7 @@
     <label class="units-label" title="Единицы измерения">
       <select id="units"></select>
     </label>
-    <label class="units-label" title="Срок нового прогноза">Срок
-      <select id="days"></select>
-    </label>
-    <button id="refresh" class="ghost" title="Запустить новый прогноз">Обновить</button>
+    <button id="refresh" class="ghost" title="Запустить новый прогноз">Обновить прогноз</button>
   </div>
 </header>
 
@@ -65,6 +64,42 @@
   <div id="point-body"></div>
   <button id="point-all" class="ghost wide">Все данные</button>
 </div>
+
+<section class="panel job-panel hidden" id="job-panel" aria-label="Обновление прогноза">
+  <div class="popup-head">
+    <strong id="job-title">Новый прогноз</strong>
+    <div class="job-actions">
+      <button id="job-min" class="close" title="Свернуть">–</button>
+      <button id="job-close" class="close" title="Закрыть">×</button>
+    </div>
+  </div>
+
+  <form id="job-form" class="job-form">
+    <label class="full">Модель
+      <select id="job-model"></select>
+    </label>
+    <label>Цикл, UTC
+      <select id="job-cycle"></select>
+    </label>
+    <label>Срок
+      <select id="job-days"></select>
+    </label>
+    <p class="hint full" id="job-hint"></p>
+    <button type="submit" id="job-start" class="ghost full">Запустить</button>
+  </form>
+
+  <div id="job-progress" class="job-progress hidden">
+    <ol class="steps" id="job-steps"></ol>
+    <div class="job-bar"><div class="job-bar-fill" id="job-bar"></div></div>
+    <div class="job-meta">
+      <span id="job-state">в очереди</span>
+      <span id="job-elapsed"></span>
+      <span id="job-percent">0%</span>
+    </div>
+    <pre class="job-log" id="job-log"></pre>
+    <button type="button" id="job-again" class="ghost wide hidden">Новый прогноз</button>
+  </div>
+</section>
 
 <div class="modal hidden" id="modal">
   <div class="modal-box">

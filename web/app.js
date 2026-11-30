@@ -323,54 +323,295 @@ function showAll() {
   $("modal").classList.remove("hidden");
 }
 
-// ---------------------------------------------------------------- refresh / init
-const STAGE_LABELS = {
+// ---------------------------------------------------------------- job panel
+const STAGES = [
+  ["loading_model", "модель"],
+  ["initial_conditions", "данные IFS"],
+  ["rolling_out", "расчёт"],
+  ["writing", "запись"],
+  ["done", "готово"],
+];
+const STAGE_TEXT = {
   queued: "в очереди",
   loading_model: "загружаю модель",
-  initial_conditions: "получаю данные IFS",
+  initial_conditions: "получаю начальные условия",
   downloading_ifs: "скачиваю IFS",
   rolling_out: "считаю прогноз",
-  writing: "сохраняю",
+  writing: "записываю результат",
   done: "готово",
 };
+const STEP_OF = {
+  queued: 0, loading_model: 0, initial_conditions: 1, downloading_ifs: 1,
+  rolling_out: 2, writing: 3, done: 4,
+};
+const MONTHS = ["янв", "фев", "мар", "апр", "мая", "июн", "июл", "авг", "сен", "окт", "ноя", "дек"];
 
-async function refreshForecast() {
-  const days = Number($("days").value) || 1;
-  $("refresh").disabled = true;
-  $("days").disabled = true;
-  $("run-info").textContent = "запускаю прогноз…";
+const MODELS = [];
+const job = { id: null, state: "idle", stage: "", progress: 0, error: null, log: [], seen: 0 };
+
+function jobActive() {
+  return job.state === "queued" || job.state === "running";
+}
+
+async function loadModels() {
+  const { models } = await api("/v1/models");
+  MODELS.length = 0;
+  MODELS.push(...models);
+  $("job-model").innerHTML = models
+    .map((m) => `<option value="${m.model_id}">${m.model_id}${m.weights_ready ? "" : " · нет весов"}</option>`)
+    .join("");
+  const preferred = models.find((m) => m.model_id === "aurora-1.5-6h" && m.weights_ready) || models[0];
+  if (preferred) $("job-model").value = preferred.model_id;
+  renderJobForm();
+}
+
+function currentModel() {
+  return MODELS.find((m) => m.model_id === $("job-model").value) || MODELS[0];
+}
+
+function renderJobForm() {
+  const model = currentModel();
+  if (!model) return;
+  const limit = Math.max(1, model.days_limit || 1);
+  const wanted = Math.min(Number($("job-days").value) || 1, limit);
+  $("job-days").innerHTML = Array.from({ length: limit }, (_, i) => i + 1)
+    .map((n) => `<option value="${n}">${n} сут</option>`)
+    .join("");
+  $("job-days").value = String(wanted);
+  $("job-start").disabled = !model.weights_ready;
+  $("job-hint").textContent = model.weights_ready
+    ? `шаг модели ${model.step_hours} ч, до ${limit} сут`
+    : `веса не скачаны: windcone init --model ${model.model_id}`;
+}
+
+function fillCycles() {
+  const now = new Date();
+  const floored = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(),
+    now.getUTCHours() - (now.getUTCHours() % 6)));
+  const options = [];
+  for (let back = 0; back < 4; back += 1) {
+    const moment = new Date(floored.getTime() - back * 6 * 3600 * 1000);
+    const label = `${moment.getUTCDate()} ${MONTHS[moment.getUTCMonth()]}, `
+      + `${String(moment.getUTCHours()).padStart(2, "0")}:00 UTC`
+      + (back === 0 ? " · последний" : "");
+    options.push(`<option value="${moment.toISOString()}">${label}</option>`);
+  }
+  $("job-cycle").innerHTML = options.join("");
+}
+
+function showJobPanel() {
+  if (job.state === "idle") fillCycles();
+  $("job-panel").classList.remove("hidden");
+  renderJobPanel();
+}
+
+function hideJobPanel() {
+  $("job-panel").classList.add("hidden");
+}
+
+function renderJobPanel() {
+  const showForm = job.state === "idle";
+  $("job-form").classList.toggle("hidden", !showForm);
+  $("job-progress").classList.toggle("hidden", showForm);
+  $("job-title").textContent = showForm ? "Новый прогноз" : "Обновление прогноза";
+  $("job-again").classList.toggle("hidden", jobActive() || showForm);
+  if (showForm) return;
+
+  const step = STEP_OF[job.stage] ?? 0;
+  $("job-steps").innerHTML = STAGES.map(([, label], index) => {
+    const state = job.state === "done" || index < step ? "done" : (index === step ? "active" : "");
+    return `<li class="${state}">${label}</li>`;
+  }).join("");
+
+  const percent = Math.round((job.progress || 0) * 100);
+  const indeterminate = jobActive() && job.stage === "downloading_ifs";
+  $("job-bar").classList.toggle("indeterminate", indeterminate);
+  $("job-bar").style.width = indeterminate ? "100%" : `${percent}%`;
+  $("job-bar").classList.toggle("failed", job.state === "failed");
+  $("job-percent").textContent = `${percent}%`;
+  $("job-state").textContent = job.state === "failed"
+    ? "ошибка"
+    : (job.state === "done" ? "готово" : (STAGE_TEXT[job.stage] || job.stage));
+  $("job-elapsed").textContent = elapsedText();
+  renderJobLog();
+}
+
+function elapsedText() {
+  if (!job.started_at) return "";
+  const started = new Date(job.started_at);
+  if (Number.isNaN(started.getTime())) return "";
+  const seconds = Math.max(0, Math.round((Date.now() - started.getTime()) / 1000));
+  const minutes = Math.floor(seconds / 60);
+  const hours = Math.floor(minutes / 60);
+  if (hours) return `${hours}:${String(minutes % 60).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;
+  return `${minutes}:${String(seconds % 60).padStart(2, "0")}`;
+}
+
+function renderJobLog() {
+  const box = $("job-log");
+  if (job.seen > job.log.length) {
+    job.seen = 0;
+    box.textContent = "";
+  }
+  const lines = job.log.slice(job.seen);
+  if (!lines.length) return;
+
+  const atBottom = box.scrollTop + box.clientHeight >= box.scrollHeight - 16;
+  for (const line of lines) {
+    const moment = new Date(line.t);
+    const clock = Number.isNaN(moment.getTime()) ? "" : moment.toLocaleTimeString("ru-RU");
+    const row = document.createElement("div");
+    row.className = line.level === "error" ? "err" : "";
+    row.textContent = `${clock}  ${line.text}`.trim();
+    box.appendChild(row);
+  }
+  job.seen = job.log.length;
+  if (atBottom) box.scrollTop = box.scrollHeight;
+}
+
+function setChip(text, kind) {
+  const chip = $("job-chip");
+  chip.textContent = text;
+  chip.classList.remove("hidden", "running", "error", "done");
+  if (kind) chip.classList.add(kind);
+}
+
+function updateChip() {
+  if (jobActive()) setChip(`прогноз ${Math.round((job.progress || 0) * 100)}%`, "running");
+  else if (job.state === "failed") setChip("прогноз: ошибка", "error");
+  else if (job.state === "done") setChip("прогноз готов", "done");
+}
+
+function resetJob() {
+  job.id = null;
+  job.state = "idle";
+  job.stage = "";
+  job.progress = 0;
+  job.error = null;
+  job.started_at = null;
+  job.log = [];
+  job.seen = 0;
+  sessionStorage.removeItem(JOB_KEY);
+  $("job-log").textContent = "";
+  $("job-chip").classList.add("hidden");
+  fillCycles();
+  renderJobPanel();
+}
+
+async function startJob(event) {
+  event.preventDefault();
+  const model = currentModel();
+  if (!model || !model.weights_ready || jobActive()) return;
+
+  const body = {
+    model_id: model.model_id,
+    days: Number($("job-days").value) || 1,
+    source: model.source,
+    init_time: $("job-cycle").value,
+  };
+  job.id = null;
+  job.state = "queued";
+  job.stage = "queued";
+  job.progress = 0;
+  job.error = null;
+  job.started_at = null;
+  job.log = [];
+  job.seen = 0;
+  $("job-log").textContent = "";
+  updateChip();
+  renderJobPanel();
+
   try {
-    const job = await api("/v1/jobs", {
+    const created = await api("/v1/jobs", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ model_id: "aurora-1.5-6h", days, source: "ifs" }),
+      body: JSON.stringify(body),
     });
-    for (;;) {
-      await new Promise((resolve) => setTimeout(resolve, 4000));
-      const status = await api(`/v1/jobs/${job.job_id}`);
-      const stage = STAGE_LABELS[status.stage] || status.stage;
-      $("run-info").textContent = `прогноз: ${stage} ${Math.round((status.progress || 0) * 100)}%`;
-      if (status.state === "done") break;
-      if (status.state === "failed") {
-        $("run-info").textContent = "ошибка: " + (status.error || "");
-        return;
-      }
-    }
-    await loadRun();
-  } finally {
-    $("refresh").disabled = false;
-    $("days").disabled = $("days").options.length < 2;
+    job.id = created.job_id;
+    sessionStorage.setItem(JOB_KEY, created.job_id);
+    pollJob();
+  } catch (error) {
+    job.state = "failed";
+    job.log = [{ t: new Date().toISOString(), level: "error", text: error.message }];
+    updateChip();
+    renderJobPanel();
   }
 }
 
-async function loadDaysOptions() {
-  const { models } = await api("/v1/models");
-  const target = models.find((m) => m.model_id === "aurora-1.5-6h") || models[0];
-  const limit = Math.max(1, (target && target.days_limit) || 1);
-  $("days").innerHTML = Array.from({ length: limit }, (_, i) => i + 1)
-    .map((n) => `<option value="${n}">${n} сут</option>`)
-    .join("");
-  $("days").disabled = limit < 2;
+async function pollJob() {
+  if (!job.id) return;
+  try {
+    const status = await api(`/v1/jobs/${job.id}`);
+    job.state = status.state;
+    job.stage = status.stage || job.stage;
+    job.progress = status.progress || 0;
+    job.error = status.error || null;
+    job.started_at = status.started_at || job.started_at;
+    job.log = status.log || [];
+  } catch (error) {
+    job.log = job.log.concat([{
+      t: new Date().toISOString(), level: "error", text: `нет связи с сервером: ${error.message}`,
+    }]);
+  }
+
+  updateChip();
+  renderJobPanel();
+  if (jobActive()) {
+    setTimeout(pollJob, 1500);
+    return;
+  }
+  if (job.state === "done") await loadRun();
+}
+
+const JOB_KEY = "windcone.job";
+
+function applyJobStatus(status) {
+  job.id = status.job_id;
+  job.state = status.state;
+  job.stage = status.stage;
+  job.progress = status.progress || 0;
+  job.started_at = status.started_at || null;
+  job.log = status.log || [];
+  job.seen = 0;
+}
+
+async function openJobById(id) {
+  try {
+    applyJobStatus(await api(`/v1/jobs/${id}`));
+  } catch (error) {
+    console.error("job:", error);
+    return false;
+  }
+  sessionStorage.setItem(JOB_KEY, id);
+  updateChip();
+  showJobPanel();
+  if (jobActive()) pollJob();
+  return true;
+}
+
+async function restoreJob() {
+  let status = null;
+  const saved = sessionStorage.getItem(JOB_KEY);
+  if (saved) {
+    try {
+      status = await api(`/v1/jobs/${saved}`);
+    } catch (error) {
+      sessionStorage.removeItem(JOB_KEY);
+    }
+  }
+  if (!status) {
+    const { jobs } = await api("/v1/jobs");
+    status = jobs.filter((item) => item.state === "queued" || item.state === "running").pop() || null;
+  }
+  if (!status) return false;
+
+  applyJobStatus(status);
+  updateChip();
+  if (jobActive()) {
+    showJobPanel();
+    pollJob();
+  }
+  return true;
 }
 
 async function loadRun() {
@@ -435,16 +676,26 @@ async function loadRun() {
 $("point-close").addEventListener("click", () => $("point-panel").classList.add("hidden"));
 $("point-all").addEventListener("click", showAll);
 $("modal-close").addEventListener("click", () => $("modal").classList.add("hidden"));
-$("refresh").addEventListener("click", () => refreshForecast().catch((error) => {
-  $("run-info").textContent = "ошибка: " + error.message;
-  $("refresh").disabled = false;
-}));
+$("refresh").addEventListener("click", showJobPanel);
+$("job-chip").addEventListener("click", showJobPanel);
+$("job-min").addEventListener("click", hideJobPanel);
+$("job-close").addEventListener("click", hideJobPanel);
+$("job-model").addEventListener("change", renderJobForm);
+$("job-form").addEventListener("submit", startJob);
+$("job-again").addEventListener("click", resetJob);
 
 detectApi()
   .then(() => Promise.all([
     loadRun(),
-    loadDaysOptions().catch((error) => console.error("days:", error)),
+    loadModels().catch((error) => console.error("models:", error)),
+    restoreJob().catch((error) => console.error("jobs:", error)),
   ]))
+  .then(() => {
+    const wanted = new URLSearchParams(location.search).get("job");
+    if (!wanted) return;
+    if (wanted === "1") showJobPanel();
+    else openJobById(wanted);
+  })
   .catch((error) => {
     $("run-info").textContent = "нет данных: " + error.message;
   });

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import threading
 import uuid
 from datetime import datetime, timezone
@@ -31,6 +32,17 @@ _LOCK = threading.Lock()         # guards JOBS
 _JOB_LOCK = threading.Lock()     # a forecast owns the GPU, so run one at a time
 _RENDER_LOCK = threading.Lock()  # netCDF4 datasets are not thread-safe
 
+MAX_LOG = 400
+STAGE_TEXT = {
+    "queued": "в очереди",
+    "loading_model": "загружаю модель",
+    "initial_conditions": "получаю начальные условия",
+    "downloading_ifs": "скачиваю IFS",
+    "rolling_out": "считаю прогноз",
+    "writing": "записываю результат",
+    "done": "готово",
+}
+
 
 class JobRequest(BaseModel):
     model_id: str = "persistence"
@@ -44,21 +56,61 @@ def _update(job_id: str, **fields: Any) -> None:
         JOBS[job_id].update(fields)
 
 
+def _log(job_id: str, text: str, level: str = "info") -> None:
+    """Append one line to the job log the popup shows."""
+    entry = {"t": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+             "level": level, "text": text}
+    with _LOCK:
+        lines = JOBS[job_id].setdefault("log", [])
+        lines.append(entry)
+        del lines[:-MAX_LOG]
+
+
 def _worker(job_id: str, spec: JobSpec) -> None:
     def progress(stage: str, fraction: float) -> None:
+        with _LOCK:
+            previous = JOBS[job_id].get("stage")
         _update(job_id, stage=stage, progress=round(fraction, 3))
+        if stage == "rolling_out":
+            _log(job_id, f"{STAGE_TEXT[stage]}: {fraction * 100:.0f}%")
+        elif stage != previous:
+            _log(job_id, STAGE_TEXT.get(stage, stage))
 
+    _log(job_id, f"{spec.model_id}, {spec.days} сут, {spec.source}, "
+                 f"цикл {spec.init_time:%Y-%m-%d %H:%M} UTC")
+    if spec.source == "ifs":
+        _log(job_id, f"зеркало IFS: {os.environ.get('WINDCONE_IFS_MIRROR', 'google')}")
     # A queued job waits here; the UI shows "queued" until the previous one ends.
+    if _JOB_LOCK.locked():
+        _log(job_id, "ждёт: на GPU считается предыдущий прогноз")
     with _JOB_LOCK:
-        _update(job_id, state="running")
+        _update(job_id, state="running",
+                started_at=datetime.now(timezone.utc).isoformat(timespec="seconds"))
         try:
             artifact = run_forecast(spec, settings, progress)
             _update(job_id, state="done", progress=1.0, run_id=artifact.parent.name,
                     artifact=str(artifact))
+            _log_actual_cycle(job_id, spec, artifact.parent)
+            _log(job_id, f"готово: {artifact.parent.name}")
         except (ModelNotReady, ValueError) as exc:
             _update(job_id, state="failed", error=str(exc))
+            _log(job_id, str(exc), level="error")
         except Exception as exc:  # noqa: BLE001 - the message goes to the client
             _update(job_id, state="failed", error=f"{type(exc).__name__}: {exc}")
+            _log(job_id, f"{type(exc).__name__}: {exc}", level="error")
+
+
+def _log_actual_cycle(job_id: str, spec: JobSpec, run_dir: Path) -> None:
+    """Say so when the requested cycle was unpublished and an older one was used."""
+    try:
+        meta = json.loads((run_dir / store.META).read_text(encoding="utf-8"))
+        actual = datetime.fromisoformat(meta["job"]["init_time"])
+    except Exception:  # noqa: BLE001 - the log line is optional
+        return
+    requested = spec.init_time
+    if actual.replace(tzinfo=None) != requested.replace(tzinfo=None):
+        _log(job_id, f"цикл {requested:%Y-%m-%d %H:%M} UTC ещё не опубликован — "
+                     f"взят {actual:%Y-%m-%d %H:%M} UTC")
 
 
 def _run_path(run_id: str) -> Path:
@@ -84,8 +136,19 @@ def health() -> dict[str, Any]:
 
 @app.get("/v1/models")
 def models() -> dict[str, Any]:
-    return {"models": [{**spec.as_dict(), "days_limit": day_limit(spec, settings)}
+    """Engines with everything the UI needs to offer a job."""
+    return {"models": [{**spec.as_dict(),
+                        "days_limit": day_limit(spec, settings),
+                        "weights_ready": _weights_ready(spec),
+                        "source": "ifs" if spec.weights else "synthetic"}
                        for spec in REGISTRY.values()]}
+
+
+def _weights_ready(spec) -> bool:
+    if spec.weights is None:
+        return True
+    target = settings.weights_dir / spec.weights_dir_name
+    return target.exists() and any(target.glob("*.ckpt"))
 
 
 @app.post("/v1/jobs")
@@ -97,9 +160,14 @@ def create_job(request: JobRequest) -> dict[str, Any]:
         raise HTTPException(400, f"{request.model_id}: {request.days} days requested, "
                                  f"limit is {limit}")
 
+    # A timestamp without a zone comes from a hand-written request: treat it as UTC.
+    init = request.init_time
+    if init is not None and init.tzinfo is None:
+        init = init.replace(tzinfo=timezone.utc)
+
     spec = JobSpec(
         model_id=request.model_id,
-        init_time=request.init_time or datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0),
+        init_time=init or datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0),
         days=request.days,
         source=request.source,
     )

@@ -18,7 +18,7 @@ from scipy.ndimage import map_coordinates
 
 TILE = 256
 # Bump when the rendering changes so cached tiles from older builds are ignored.
-TILE_VERSION = 3
+TILE_VERSION = 6
 RES = 0.25
 LAT_TOP = 90.0
 LON_MIN = 0.0
@@ -88,15 +88,31 @@ def _field(ds: xr.Dataset, layer: Layer) -> np.ndarray:
     return values
 
 
+def _mercator_y(lat: float) -> float:
+    """Mercator northing for a latitude, in radians of the inverse Gudermannian."""
+    return math.log(math.tan(math.pi / 4 + math.radians(lat) / 2))
+
+
 def _sample(field: np.ndarray, lat_top: float, lat_bottom: float,
             lon_left: float, lon_right: float, size: int = TILE,
-            height: int | None = None) -> np.ndarray:
+            height: int | None = None, mercator: bool = True) -> np.ndarray:
+    """Bilinear sample of the 0.25 deg field for a tile or a texture.
+
+    Tiles are drawn in Web Mercator, so the rows are spaced in Mercator northing:
+    spacing them linearly in latitude would stretch the field towards the poles and
+    put markers off their centres. The wind texture is equirectangular instead.
+    """
     shift = int(round(((lon_left % 360.0) / RES))) % field.shape[1]
     rolled = np.roll(field, -shift, axis=1)
     padded = np.concatenate([rolled, rolled[:, :2]], axis=1)
 
-    rows = np.linspace((LAT_TOP - lat_top) / RES, (LAT_TOP - lat_bottom) / RES,
-                       height or size)
+    count = height or size
+    if mercator:
+        ys = np.linspace(_mercator_y(lat_top), _mercator_y(lat_bottom), count)
+        lats = np.degrees(2.0 * np.arctan(np.exp(ys)) - math.pi / 2)
+        rows = (LAT_TOP - lats) / RES
+    else:
+        rows = np.linspace((LAT_TOP - lat_top) / RES, (LAT_TOP - lat_bottom) / RES, count)
     cols = np.linspace(0.0, (lon_right - lon_left) / RES, size)
     grid_r, grid_c = np.meshgrid(rows, cols, indexing="ij")
     return map_coordinates(padded, [grid_r, grid_c], order=1, mode="nearest")
@@ -113,8 +129,8 @@ def wind_field_png(ds: xr.Dataset, width: int = 512, height: int = 256) -> bytes
     """
     u = ds["u10m"].values.astype("float32")
     v = ds["v10m"].values.astype("float32")
-    us = _sample(u, 90.0, -90.0, -180.0, 180.0, width, height)
-    vs = _sample(v, 90.0, -90.0, -180.0, 180.0, width, height)
+    us = _sample(u, 90.0, -90.0, -180.0, 180.0, width, height, mercator=False)
+    vs = _sample(v, 90.0, -90.0, -180.0, 180.0, width, height, mercator=False)
 
     red = np.clip(us * WIND_SCALE + 128.0, 0, 255).astype(np.uint8)
     green = np.clip(vs * WIND_SCALE + 128.0, 0, 255).astype(np.uint8)
