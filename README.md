@@ -44,7 +44,10 @@ The same window while the forecast runs: stages, progress and the log.
 
 ## Requirements
 
-- an NVIDIA GPU with 16 GB of VRAM;
+- an NVIDIA GPU with 16 GB of VRAM. Aurora 1.5 needs about 21 GB of GPU-addressable
+  memory, so a 16 GB card works by paging through host memory (a few minutes per
+  6-hour step), and a 12 GB card either pages heavily or stops with
+  `CUDA out of memory`;
 - about 25 GB of free disk (images, 4.8 GB of weights, a few runs);
 - Linux, or Windows 11 with WSL2 and Docker Desktop;
 - for the local path only: Python 3.11+.
@@ -224,6 +227,7 @@ export WINDCONE_IFS_MIRROR=azure
 | Symptom | Cause | Fix |
 |---|---|---|
 | `ModelNotReady` | weights are not downloaded | `windcone init --model aurora-1.5-6h` |
+| `CUDA out of memory` | Aurora 1.5 needs ~21 GB of GPU-addressable memory | a 16 GB card, or `--model persistence` |
 | `SourceNotReady` | source not wired or cycle unpublished | `--source ifs`, or wait for the next cycle |
 | `503` from ECMWF | mirror overloaded | `export WINDCONE_IFS_MIRROR=azure` |
 | Map is grey or empty | WebGL disabled in the browser | enable hardware acceleration |
