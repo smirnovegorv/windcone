@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import shutil
 import sys
 import time
@@ -29,7 +30,7 @@ class Palette:
 
 
 def _use_colour() -> bool:
-    return sys.stdout.isatty() and "NO_COLOR" not in __import__("os").environ
+    return sys.stdout.isatty() and "NO_COLOR" not in os.environ
 
 
 def paint(text: str, colour: str, bold: bool = False) -> str:
@@ -155,21 +156,25 @@ def download_file(url: str, dest: Path, expected_size: int | None = None) -> Non
     request = urllib.request.Request(url)
     if offset:
         request.add_header("Range", f"bytes={offset}-")
-        info(f"продолжаю с {human_size(offset)}")
 
     started = time.time()
     last_render = 0.0
     last_step = -10
     speed = 0.0
-    mode = "ab" if offset else "wb"
 
     with urllib.request.urlopen(request, timeout=60) as response:
+        if offset and response.status != 206:
+            # The server ignored the Range header; append would corrupt the file.
+            offset = 0
+        elif offset:
+            info(f"продолжаю с {human_size(offset)}")
+
         total = expected_size
         if total is None:
             length = response.headers.get("Content-Length")
             total = (offset + int(length)) if length else None
 
-        with part.open(mode) as handle:
+        with part.open("ab" if offset else "wb") as handle:
             done = offset
             while True:
                 chunk = response.read(CHUNK)
@@ -206,8 +211,6 @@ def download_file(url: str, dest: Path, expected_size: int | None = None) -> Non
 # --------------------------------------------------------------------------- init
 def init_model(spec, settings, *, force: bool = False, dry_run: bool = False,
                verify_only: bool = False) -> int:
-    from .models import get_spec  # local import to avoid a cycle
-
     weights = spec.weights
     if weights is None:
         ok(f"{spec.model_id}: веса не нужны, модель работает без загрузки")
@@ -285,6 +288,11 @@ def init_model(spec, settings, *, force: bool = False, dry_run: bool = False,
         else:
             ok(f"{name} — скачан ({human_size(dest.stat().st_size)})")
 
+    if dry_run:
+        print()
+        info("это был пробный прогон, ничего не скачано")
+        return 0
+
     manifest = {
         "model_id": spec.model_id,
         "repo": weights.repo,
@@ -297,9 +305,6 @@ def init_model(spec, settings, *, force: bool = False, dry_run: bool = False,
     (target / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
 
     print()
-    if dry_run:
-        info("это был пробный прогон, ничего не скачано")
-    else:
-        ok(f"готово: {spec.model_id} в {target}")
-        print(f"  дальше: {paint('windcone run --model ' + spec.model_id, Palette.CYAN)}")
+    ok(f"готово: {spec.model_id} в {target}")
+    print(f"  дальше: {paint('windcone run --model ' + spec.model_id, Palette.CYAN)}")
     return 0

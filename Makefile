@@ -1,11 +1,11 @@
-# Convenience targets for those who have make; the scripts/ folder works without it.
-.PHONY: install test run serve docker docker-base docker-down clean
+# Optional shortcuts for those who have make; scripts/ is the real entry point.
+.PHONY: install test run serve docker docker-down clean
 
 install:
-	pip install -e ".[engines]"
+	./scripts/setup.sh
 
 test:
-	python -m pytest -q
+	./scripts/check.sh
 
 run:
 	windcone run --model persistence --days 1
@@ -13,14 +13,11 @@ run:
 serve:
 	windcone serve
 
-docker-base:
-	docker build -f Dockerfile.base -t windcone-base:local .
-
-docker: docker-base
-	docker compose up -d --build
+docker:
+	./scripts/docker-up.sh
 
 docker-down:
 	docker compose down
 
 clean:
-	rm -rf data runs .pytest_cache src/*.egg-info
+	rm -rf data .pytest_cache src/*.egg-info

@@ -8,11 +8,13 @@ services:
         EXTRAS: aurora,data
     image: windcone-engine:local
     gpus: all
+    restart: unless-stopped
     environment:
       WINDCONE_DATA: /data
-      WINDCONE_MAX_DAYS: "4"
-      WINDCONE_KEEP_RUNS: "3"
-      WINDCONE_DEVICE: cuda
+      WINDCONE_MAX_DAYS: "${WINDCONE_MAX_DAYS:-4}"
+      WINDCONE_KEEP_RUNS: "${WINDCONE_KEEP_RUNS:-3}"
+      WINDCONE_DEVICE: "${WINDCONE_DEVICE:-cuda}"
+      WINDCONE_IFS_MIRROR: "${WINDCONE_IFS_MIRROR:-aws}"
     volumes:
       - windcone-data:/data
     ports:
@@ -28,10 +30,12 @@ services:
       context: .
       dockerfile: Dockerfile.web
     image: windcone-web:local
+    restart: unless-stopped
     ports:
       - "8080:80"
     depends_on:
-      - app
+      app:
+        condition: service_healthy
 
 volumes:
   windcone-data:

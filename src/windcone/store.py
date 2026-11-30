@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import shutil
 from datetime import datetime, timezone
 from pathlib import Path
@@ -12,6 +13,12 @@ from .config import Settings
 
 ARTIFACT = "forecast.nc"
 META = "meta.json"
+RUN_ID = re.compile(r"^[0-9A-Za-z][0-9A-Za-z_.:-]{0,79}$")
+
+
+def is_run_id(name: str) -> bool:
+    """True for ids this module generates: no separators, no traversal."""
+    return bool(RUN_ID.match(name))
 
 
 def new_run_id(model_id: str, init_time: datetime) -> str:
@@ -27,13 +34,6 @@ def write_meta(path: Path, meta: dict[str, Any]) -> None:
     path.mkdir(parents=True, exist_ok=True)
     (path / META).write_text(json.dumps(meta, ensure_ascii=False, indent=2, default=str),
                              encoding="utf-8")
-
-
-def read_meta(settings: Settings, run_id: str) -> dict[str, Any] | None:
-    path = run_dir(settings, run_id) / META
-    if not path.exists():
-        return None
-    return json.loads(path.read_text(encoding="utf-8"))
 
 
 def list_runs(settings: Settings) -> list[dict[str, Any]]:

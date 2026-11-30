@@ -1,7 +1,8 @@
-"""HTTP API: jobs, models, runs, point forecasts."""
+"""HTTP API: jobs, models, runs, tiles and point forecasts."""
 
 from __future__ import annotations
 
+import json
 import threading
 import uuid
 from datetime import datetime, timezone
@@ -18,7 +19,7 @@ from . import store
 from . import tiles as tile_render
 from .config import Settings
 from .models import REGISTRY, ModelNotReady
-from .runner import JobSpec, run_forecast
+from .runner import JobSpec, day_limit, run_forecast
 
 settings = Settings.from_env()
 settings.ensure_dirs()
@@ -26,12 +27,14 @@ settings.ensure_dirs()
 app = FastAPI(title="windcone", version="0.1.0", description="Self-hosted weather forecasts")
 
 JOBS: dict[str, dict[str, Any]] = {}
-_LOCK = threading.Lock()
+_LOCK = threading.Lock()         # guards JOBS
+_JOB_LOCK = threading.Lock()     # a forecast owns the GPU, so run one at a time
+_RENDER_LOCK = threading.Lock()  # netCDF4 datasets are not thread-safe
 
 
 class JobRequest(BaseModel):
     model_id: str = "persistence"
-    days: int = Field(default=1, ge=1, le=16)
+    days: int = Field(default=1, ge=1)
     source: str = "synthetic"
     init_time: datetime | None = None
 
@@ -45,15 +48,24 @@ def _worker(job_id: str, spec: JobSpec) -> None:
     def progress(stage: str, fraction: float) -> None:
         _update(job_id, stage=stage, progress=round(fraction, 3))
 
-    _update(job_id, state="running")
-    try:
-        artifact = run_forecast(spec, settings, progress)
-        _update(job_id, state="done", progress=1.0, run_id=artifact.parent.name,
-                artifact=str(artifact))
-    except ModelNotReady as exc:
-        _update(job_id, state="failed", error=str(exc))
-    except Exception as exc:  # noqa: BLE001 - surfaced to the client
-        _update(job_id, state="failed", error=f"{type(exc).__name__}: {exc}")
+    # A queued job waits here; the UI shows "queued" until the previous one ends.
+    with _JOB_LOCK:
+        _update(job_id, state="running")
+        try:
+            artifact = run_forecast(spec, settings, progress)
+            _update(job_id, state="done", progress=1.0, run_id=artifact.parent.name,
+                    artifact=str(artifact))
+        except (ModelNotReady, ValueError) as exc:
+            _update(job_id, state="failed", error=str(exc))
+        except Exception as exc:  # noqa: BLE001 - the message goes to the client
+            _update(job_id, state="failed", error=f"{type(exc).__name__}: {exc}")
+
+
+def _run_path(run_id: str) -> Path:
+    """Directory of a stored run; anything that is not a plain id is a 404."""
+    if not store.is_run_id(run_id):
+        raise HTTPException(404, "unknown run")
+    return store.run_dir(settings, run_id)
 
 
 @app.get("/health")
@@ -79,6 +91,11 @@ def models() -> dict[str, Any]:
 def create_job(request: JobRequest) -> dict[str, Any]:
     if request.model_id not in REGISTRY:
         raise HTTPException(404, f"unknown model {request.model_id!r}")
+    limit = day_limit(REGISTRY[request.model_id], settings)
+    if request.days > limit:
+        raise HTTPException(400, f"{request.model_id}: {request.days} days requested, "
+                                 f"limit is {limit}")
+
     spec = JobSpec(
         model_id=request.model_id,
         init_time=request.init_time or datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0),
@@ -115,31 +132,19 @@ def list_runs() -> dict[str, Any]:
 
 @app.get("/v1/runs/{run_id}")
 def get_run(run_id: str) -> dict[str, Any]:
-    meta = store.read_meta(settings, run_id)
-    if meta is None:
+    path = _run_path(run_id)
+    meta = path / store.META
+    if not meta.exists():
         raise HTTPException(404, "unknown run")
-    return meta
+    return json.loads(meta.read_text(encoding="utf-8"))
 
 
 @app.get("/v1/runs/{run_id}/artifact")
 def get_artifact(run_id: str) -> FileResponse:
-    path = store.run_dir(settings, run_id) / store.ARTIFACT
+    path = _run_path(run_id) / store.ARTIFACT
     if not path.exists():
         raise HTTPException(404, "artifact not found")
     return FileResponse(path, media_type="application/x-netcdf", filename=f"{run_id}.nc")
-
-
-@app.get("/v1/runs/{run_id}/point")
-def get_point(run_id: str, lat: float, lon: float) -> dict[str, Any]:
-    ds = _open_run(str(store.run_dir(settings, run_id) / store.ARTIFACT))
-    point = ds.sel(lat=lat, lon=lon % 360, method="nearest")
-    series = {
-        name: [None if v != v else round(float(v), 3) for v in point[name].values]
-        for name in ds.data_vars
-    }
-    times = [str(t)[:19] for t in ds["time"].values]
-    return {"run_id": run_id, "lat": float(point["lat"]), "lon": float(point["lon"]),
-            "time": times, "series": series}
 
 
 @lru_cache(maxsize=4)
@@ -149,11 +154,29 @@ def _open_run(path: str) -> xr.Dataset:
     return xr.open_dataset(path, decode_times=True)
 
 
+@app.get("/v1/runs/{run_id}/point")
+def get_point(run_id: str, lat: float, lon: float) -> dict[str, Any]:
+    path = _run_path(run_id) / store.ARTIFACT
+    with _RENDER_LOCK:
+        ds = _open_run(str(path))
+        point = ds.sel(lat=lat, lon=lon % 360, method="nearest")
+        series = {
+            name: [None if v != v else round(float(v), 3) for v in point[name].values]
+            for name in ds.data_vars
+        }
+        times = [str(t)[:19] for t in ds["time"].values]
+        return {"run_id": run_id, "lat": float(point["lat"]), "lon": float(point["lon"]),
+                "time": times, "series": series}
+
+
 @app.get("/v1/runs/{run_id}/layers")
 def get_layers(run_id: str) -> dict[str, Any]:
-    ds = _open_run(str(store.run_dir(settings, run_id) / store.ARTIFACT))
+    path = _run_path(run_id) / store.ARTIFACT
+    with _RENDER_LOCK:
+        ds = _open_run(str(path))
+        steps = [str(t)[:19] for t in ds["time"].values]
     return {
-        "steps": [str(t)[:19] for t in ds["time"].values],
+        "steps": steps,
         "layers": [{"id": layer.layer_id, "label": layer.label, "unit": layer.default_unit,
                     "family": layer.family}
                    for layer in tile_render.LAYERS.values()],
@@ -162,6 +185,7 @@ def get_layers(run_id: str) -> dict[str, Any]:
 
 @app.get("/v1/runs/{run_id}/legend/{layer}")
 def get_legend(run_id: str, layer: str, units: str | None = None) -> dict[str, Any]:
+    _run_path(run_id)
     if layer not in tile_render.LAYERS:
         raise HTTPException(404, "unknown layer")
     return tile_render.legend(layer, units)
@@ -172,57 +196,55 @@ def _extremes(run_id: str, step: int) -> tuple:
     """Cyclone/anticyclone centres for one step (cached per run and step)."""
     from .isobars import find_extremes
 
-    ds = _open_run(str(store.run_dir(settings, run_id) / store.ARTIFACT))
-    frame = ds.isel(time=step)
-    return tuple(find_extremes(frame["msl"].values))
+    ds = _open_run(str(_run_path(run_id) / store.ARTIFACT))
+    return tuple(find_extremes(ds.isel(time=step)["msl"].values))
 
 
 @app.get("/v1/runs/{run_id}/windfield/{step}.png")
 def get_windfield(run_id: str, step: int, width: int = 512, height: int = 256) -> Response:
+    path = _run_path(run_id)
     width = max(64, min(1024, width))
     height = max(32, min(512, height))
 
-    run_path = store.run_dir(settings, run_id)
-    cache = run_path / "tiles" / (
-        f"windfield_{step}_{width}x{height}_v{tile_render.TILE_VERSION}.png")
-    if cache.exists():
-        return Response(cache.read_bytes(), media_type="image/png",
-                        headers={"Cache-Control": "public, max-age=3600"})
+    with _RENDER_LOCK:
+        ds = _open_run(str(path / store.ARTIFACT))
+        index = max(0, min(ds.sizes["time"] - 1, step))
+        cache = path / "tiles" / (
+            f"windfield_{index}_{width}x{height}_v{tile_render.TILE_VERSION}.png")
+        if not cache.exists():
+            cache.parent.mkdir(parents=True, exist_ok=True)
+            cache.write_bytes(tile_render.wind_field_png(ds.isel(time=index), width, height))
+        png = cache.read_bytes()
 
-    ds = _open_run(str(run_path / store.ARTIFACT))
-    index = max(0, min(ds.sizes["time"] - 1, step))
-    png = tile_render.wind_field_png(ds.isel(time=index), width, height)
-
-    cache.parent.mkdir(parents=True, exist_ok=True)
-    cache.write_bytes(png)
     return Response(png, media_type="image/png",
-                    headers={"Cache-Control": "public, max-age=3600",
-                             "X-Wind-Scale": str(tile_render.WIND_SCALE)})
+                    headers={"Cache-Control": "public, max-age=3600"})
 
 
 @app.get("/v1/runs/{run_id}/tiles/{layer}/{step}/{z}/{x}/{y}.png")
 def get_tile(run_id: str, layer: str, step: int, z: int, x: int, y: int,
              units: str | None = None) -> Response:
-    if layer not in tile_render.LAYERS:
+    path = _run_path(run_id)
+    layer_spec = tile_render.LAYERS.get(layer)
+    if layer_spec is None:
         raise HTTPException(404, "unknown layer")
     if z < 0 or z > 8:
         raise HTTPException(400, "zoom out of range")
+    if not (0 <= x < 2 ** z and 0 <= y < 2 ** z):
+        raise HTTPException(400, "tile out of range")
 
-    run_path = store.run_dir(settings, run_id)
-    cache = run_path / "tiles" / (
-        f"{layer}_{step}_{units or 'd'}_{z}_{x}_{y}_v{tile_render.TILE_VERSION}.png")
+    unit = tile_render.resolve_unit(layer_spec, units)
+    cache = path / "tiles" / f"{layer}_{step}_{unit}_{z}_{x}_{y}_v{tile_render.TILE_VERSION}.png"
     if cache.exists():
         return Response(cache.read_bytes(), media_type="image/png",
                         headers={"Cache-Control": "public, max-age=3600"})
 
-    ds = _open_run(str(run_path / store.ARTIFACT))
-    index = max(0, min(ds.sizes["time"] - 1, step))
-    frame = ds.isel(time=index)
-    png = tile_render.render_tile(frame, layer, z, x, y, units,
-                                  extremes=_extremes(run_id, index))
-
-    cache.parent.mkdir(parents=True, exist_ok=True)
-    cache.write_bytes(png)
+    with _RENDER_LOCK:
+        ds = _open_run(str(path / store.ARTIFACT))
+        index = max(0, min(ds.sizes["time"] - 1, step))
+        png = tile_render.render_tile(ds.isel(time=index), layer, z, x, y, unit,
+                                      extremes=_extremes(run_id, index))
+        cache.parent.mkdir(parents=True, exist_ok=True)
+        cache.write_bytes(png)
     return Response(png, media_type="image/png",
                     headers={"Cache-Control": "public, max-age=3600"})
 

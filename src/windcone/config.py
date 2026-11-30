@@ -21,7 +21,6 @@ class Settings:
     cache_dir: Path
     max_days: int = 4
     keep_runs: int = 3
-    default_source: str = "ifs"
     device: str = "cuda"
 
     @classmethod
@@ -34,7 +33,6 @@ class Settings:
             cache_dir=_path("WINDCONE_CACHE", str(data / "cache")),
             max_days=int(os.environ.get("WINDCONE_MAX_DAYS", "4")),
             keep_runs=int(os.environ.get("WINDCONE_KEEP_RUNS", "3")),
-            default_source=os.environ.get("WINDCONE_SOURCE", "ifs"),
             device=os.environ.get("WINDCONE_DEVICE", "cuda"),
         )
 

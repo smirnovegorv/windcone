@@ -6,7 +6,6 @@ import io
 import math
 from dataclasses import dataclass
 from functools import lru_cache
-from pathlib import Path
 
 import matplotlib
 
@@ -58,6 +57,11 @@ LAYERS: dict[str, Layer] = {
 }
 
 
+def resolve_unit(layer: Layer, unit: str | None) -> str:
+    """The requested unit when the layer knows it, otherwise the default."""
+    return unit if unit in UNITS.get(layer.family, {}) else layer.default_unit
+
+
 def tile_bounds(z: int, x: int, y: int) -> tuple[float, float, float, float]:
     n = 2 ** z
     lon_left = x / n * 360.0 - 180.0
@@ -102,7 +106,7 @@ WIND_SCALE = 4.0  # encoded = value * WIND_SCALE + 128
 
 
 def wind_field_png(ds: xr.Dataset, width: int = 512, height: int = 256) -> bytes:
-    """Global u/v field packed into RGBA for the client-side streak shader.
+    """Global u/v field packed into RGBA for the client-side particle layer.
 
     R = u * WIND_SCALE + 128, G = v * WIND_SCALE + 128, B = 0, A = 255.
     The texture is equirectangular: u = (lon + 180) / 360, v = (90 - lat) / 180.
@@ -126,13 +130,14 @@ def wind_field_png(ds: xr.Dataset, width: int = 512, height: int = 256) -> bytes
 def _convert(values: np.ndarray, layer: Layer, unit: str) -> np.ndarray:
     if layer.family not in UNITS:
         return values
-    factor, offset = UNITS[layer.family].get(unit, (1.0, 0.0))
+    factor, offset = UNITS[layer.family][resolve_unit(layer, unit)]
     return values * factor + offset
 
 
 def _rgba(layer: Layer, values: np.ndarray, unit: str) -> np.ndarray:
     vmin, vmax = layer.vmin, layer.vmax
-    if layer.family in UNITS and unit != layer.default_unit:
+    unit = resolve_unit(layer, unit)
+    if unit != layer.default_unit:
         factor, offset = UNITS[layer.family][unit]
         vmin, vmax = vmin * factor + offset, vmax * factor + offset
 
@@ -172,7 +177,7 @@ def _expanded_bounds(z: int, x: int, y: int, margin: int = MARGIN):
 def render_tile(ds: xr.Dataset, layer_id: str, z: int, x: int, y: int,
                 unit: str | None = None, extremes=None) -> bytes:
     layer = LAYERS[layer_id]
-    unit = unit or layer.default_unit
+    unit = resolve_unit(layer, unit)
     lat_top, lat_bottom, lon_left, lon_right = tile_bounds(z, x, y)
 
     if layer_id == "msl":
@@ -205,9 +210,9 @@ def _cmap_stops(cmap: str, steps: int = 12) -> tuple[tuple[int, int, int], ...]:
 
 def legend(layer_id: str, unit: str | None = None) -> dict:
     layer = LAYERS[layer_id]
-    unit = unit or layer.default_unit
+    unit = resolve_unit(layer, unit)
     vmin, vmax = layer.vmin, layer.vmax
-    if layer.family in UNITS and unit != layer.default_unit:
+    if unit != layer.default_unit:
         factor, offset = UNITS[layer.family][unit]
         vmin, vmax = vmin * factor + offset, vmax * factor + offset
     stops = _cmap_stops(layer.cmap)

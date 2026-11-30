@@ -1,10 +1,15 @@
 """Pressure isobars with labels and L/H markers at closed centres."""
 from __future__ import annotations
 
-import math
+from io import BytesIO
 
+import matplotlib
+
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
 import numpy as np
 import xarray as xr
+from PIL import Image
 from scipy.ndimage import maximum_filter, minimum_filter, uniform_filter
 
 from . import tiles as _t
@@ -17,9 +22,9 @@ def find_extremes(field: np.ndarray, *, window: int = 41, delta_low_pa: float = 
     """Local pressure extrema strong enough to be enclosed by a closed isobar.
 
     A point qualifies when it is the strict local min/max inside a `window`
-    neighbourhood (about 3.75 deg at 0.25 deg resolution) and differs from the
-    neighbourhood mean by at least `delta_pa` (200 Pa = 2 hPa, half the 4 hPa
-    contour interval), which implies a closed contour around it.
+    neighbourhood (41 cells = 10.25 deg at 0.25 deg resolution) and differs from
+    that neighbourhood mean by at least 5 hPa (lows) or 3 hPa (highs). Both are
+    larger than the 4 hPa contour interval, so a closed contour encloses the point.
     """
     smooth = uniform_filter(field.astype("float64"), size=11)
     low = smooth == minimum_filter(smooth, size=window)
@@ -47,13 +52,7 @@ def find_extremes(field: np.ndarray, *, window: int = 41, delta_low_pa: float = 
 
 
 def _labelled_isobars(ds: xr.Dataset, z: int, x: int, y: int, unit: str,
-                      extremes: list[tuple[int, int, str, float]] | None) -> object:
-    import matplotlib
-
-    matplotlib.use("Agg")
-    import matplotlib.pyplot as plt
-    from PIL import Image
-
+                      extremes: list[tuple[int, int, str, float]] | None) -> Image.Image:
     lat_top, lat_bottom, lon_left, lon_right, size = _expanded_bounds(z, x, y)
     field = ds["msl"].values.astype("float32")
     values = _convert(_sample(field, lat_top, lat_bottom, lon_left, lon_right, size),
@@ -102,7 +101,6 @@ def _labelled_isobars(ds: xr.Dataset, z: int, x: int, y: int, unit: str,
                     bbox={"boxstyle": "circle,pad=0.18", "facecolor": "white",
                           "alpha": 0.75, "edgecolor": "none"})
 
-    from io import BytesIO
     buffer = BytesIO()
     fig.savefig(buffer, format="png", transparent=True, dpi=100)
     plt.close(fig)

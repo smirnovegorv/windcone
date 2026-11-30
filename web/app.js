@@ -286,14 +286,23 @@ async function showPoint(lat, lon) {
   $("point-title").textContent = `${lat.toFixed(2)}°, ${lon.toFixed(2)}°`;
   $("point-panel").classList.remove("hidden");
 
+  // Not every engine produces every layer (persistence has four variables only),
+  // so read defensively and print a dash for the missing ones.
+  const value = (name, index) => (data.series[name] || [])[index];
+  const num = (v, transform, digits = 1) =>
+    (v === null || v === undefined ? "—" : fmt(transform(v), digits));
+
   const rows = data.time.map((time, index) => {
-    const t = convert(data.series.t2m[index] - 273.15, "temp", state.units.temp);
-    const ws = convert(Math.hypot(data.series.u10m[index], data.series.v10m[index]), "wind", state.units.wind);
-    const p = convert(data.series.msl[index], "pressure", state.units.pressure);
-    const cloud = data.series.tcc[index];
-    const rain = convert(data.series.tp1h[index] * 1000, "precip", state.units.precip);
-    return `<tr><td>${time.slice(5, 16).replace("T", " ")}</td><td>${fmt(t)}</td>
-            <td>${fmt(ws)}</td><td>${fmt(p, 0)}</td><td>${fmt(cloud * 100, 0)}</td><td>${fmt(rain, 2)}</td></tr>`;
+    const temp = value("t2m", index);
+    const u = value("u10m", index);
+    const v = value("v10m", index);
+    const speed = Number.isFinite(u) && Number.isFinite(v) ? Math.hypot(u, v) : null;
+    return `<tr><td>${time.slice(5, 16).replace("T", " ")}</td>
+            <td>${num(temp, (x) => convert(x - 273.15, "temp", state.units.temp))}</td>
+            <td>${num(speed, (x) => convert(x, "wind", state.units.wind))}</td>
+            <td>${num(value("msl", index), (x) => convert(x, "pressure", state.units.pressure), 0)}</td>
+            <td>${num(value("tcc", index), (x) => x * 100, 0)}</td>
+            <td>${num(value("tp1h", index), (x) => convert(x * 1000, "precip", state.units.precip), 2)}</td></tr>`;
   }).join("");
 
   $("point-body").innerHTML = `<table><thead><tr>
@@ -315,6 +324,16 @@ function showAll() {
 }
 
 // ---------------------------------------------------------------- refresh / init
+const STAGE_LABELS = {
+  queued: "в очереди",
+  loading_model: "загружаю модель",
+  initial_conditions: "получаю данные IFS",
+  downloading_ifs: "скачиваю IFS",
+  rolling_out: "считаю прогноз",
+  writing: "сохраняю",
+  done: "готово",
+};
+
 async function refreshForecast() {
   $("refresh").disabled = true;
   $("run-info").textContent = "запускаю прогноз…";
@@ -326,7 +345,8 @@ async function refreshForecast() {
   for (;;) {
     await new Promise((resolve) => setTimeout(resolve, 4000));
     const status = await api(`/v1/jobs/${job.job_id}`);
-    $("run-info").textContent = `прогноз: ${status.stage} ${Math.round((status.progress || 0) * 100)}%`;
+    const stage = STAGE_LABELS[status.stage] || status.stage;
+    $("run-info").textContent = `прогноз: ${stage} ${Math.round((status.progress || 0) * 100)}%`;
     if (status.state === "done") break;
     if (status.state === "failed") {
       $("run-info").textContent = "ошибка: " + (status.error || "");

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, replace
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable
 
@@ -12,7 +12,7 @@ import xarray as xr
 
 from . import ic, store
 from .config import Settings
-from .models import get_spec, load_model
+from .models import ModelSpec, get_spec, load_model
 
 Progress = Callable[[str, float], None]
 
@@ -29,6 +29,11 @@ def cycle_floor(moment: datetime, hours: int = 6) -> datetime:
     """Round down to the nearest analysis cycle (00, 06, 12, 18 UTC)."""
     moment = moment.astimezone(timezone.utc).replace(minute=0, second=0, microsecond=0)
     return moment.replace(hour=moment.hour - moment.hour % hours)
+
+
+def day_limit(model_spec: ModelSpec, settings: Settings) -> int:
+    """Longest horizon this deployment allows: model limit or config cap."""
+    return max(1, min(model_spec.max_days, settings.max_days))
 
 
 def _to_numpy(var: xr.DataArray) -> np.ndarray:
@@ -54,13 +59,17 @@ def _step_to_dataset(step: xr.DataArray, init_time: datetime) -> xr.Dataset:
     base = np.datetime64(init_time.astimezone(timezone.utc).replace(tzinfo=None))
     times = base + np.array(leads, dtype="timedelta64[s]")
     ds = ds.drop_vars("lead_time").assign_coords(time=("lead_time", times))
-    return ds.rename(lead_time="time")
+    return ds.swap_dims({"lead_time": "time"})
 
 
 def run_forecast(spec: JobSpec, settings: Settings, progress: Progress | None = None) -> Path:
     """Run one forecast and return the path to its NetCDF artifact."""
     report: Progress = progress or (lambda stage, frac: None)
     model_spec = get_spec(spec.model_id)
+    limit = day_limit(model_spec, settings)
+    if spec.days > limit:
+        raise ValueError(f"{spec.model_id}: at most {limit} days here "
+                         f"(WINDCONE_MAX_DAYS={settings.max_days})")
 
     # Reanalysis and forecast sources only publish 00/06/12/18 UTC cycles.
     if spec.source in ("ifs", "gfs"):

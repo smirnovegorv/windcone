@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta
+import hashlib
 import os
 import urllib.error
 import urllib.request
-from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -38,8 +38,6 @@ def synthetic(model: Any, init_time: datetime) -> xr.DataArray:
 
 
 def _make_source(name: str):
-    import os
-
     from earth2studio import data as e2s_data
 
     if name == "ifs":
@@ -62,16 +60,18 @@ def _source_vocabulary(source) -> set[str]:
 
 def _cached_fetch(source_name: str, source, times: list[datetime], variables: list[str],
                   settings: Settings, progress=None) -> xr.DataArray:
-    """Fetch from the upstream mirror once per initialisation time."""
-    cache_file = settings.cache_dir / source_name / f"{times[-1]:%Y%m%dT%H}.nc"
+    """Fetch from the upstream mirror once per (source, cycle, variable set)."""
+    tag = hashlib.sha1(",".join(variables).encode()).hexdigest()[:8]
+    cache_file = settings.cache_dir / source_name / f"{times[-1]:%Y%m%dT%H}_{tag}.nc"
     if cache_file.exists():
         try:
             with xr.open_dataarray(cache_file) as cached:
-                return cached.load()
+                array = cached.load()
         except (ValueError, TypeError):
             with xr.open_dataset(cache_file) as cached:
-                name = next(iter(cached.data_vars))
-                return cached[name].load()
+                array = cached[next(iter(cached.data_vars))].load()
+        if set(map(str, array.coords["variable"].values)) >= set(variables):
+            return array
     cache_file.parent.mkdir(parents=True, exist_ok=True)
     if progress:
         progress(f"downloading_{source_name}", 0.0)
@@ -94,7 +94,8 @@ def _ifs_cycle_available(init_time: datetime, mirror: str) -> bool | None:
 
     Earth2Studio fetches asynchronously, so a missing cycle surfaces as a stray
     task error in the middle of a rollout instead of an exception we can catch.
-    Returns None when the mirror is unknown and the probe is not possible.
+    Only the mirrors with a known base URL can be probed; for the rest (azure,
+    ecmwf) this returns None and the caller falls back to retrying the fetch.
     """
     base = IFS_MIRRORS.get(mirror)
     if base is None:

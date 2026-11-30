@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from datetime import datetime, timezone
 
 from . import store
 from .config import Settings
 from .models import REGISTRY, get_spec
-from .runner import JobSpec, run_forecast
+from .runner import JobSpec, day_limit, run_forecast
 
 
 def _cmd_models(_: argparse.Namespace) -> None:
@@ -20,7 +21,7 @@ def _cmd_models(_: argparse.Namespace) -> None:
         else:
             target = settings.weights_dir / spec.weights_dir_name
             state = "веса есть" if target.exists() and any(target.glob("*.ckpt")) else "нужен init"
-        print(f"{spec.model_id:<16} шаг {spec.step_hours:>2} ч | до {spec.max_days:>2} сут | "
+        print(f"{spec.model_id:<16} шаг {spec.step_hours:>2} ч | до {day_limit(spec, settings):>2} сут | "
               f"{state:<10} | {spec.description}")
 
 
@@ -37,6 +38,18 @@ def _cmd_init(args: argparse.Namespace) -> None:
 def _cmd_run(args: argparse.Namespace) -> None:
     settings = Settings.from_env()
     settings.ensure_dirs()
+    try:
+        model_spec = get_spec(args.model)
+    except KeyError as exc:
+        print(exc.args[0], file=sys.stderr)
+        raise SystemExit(2) from None
+
+    limit = day_limit(model_spec, settings)
+    if args.days > limit:
+        print(f"{args.model}: не больше {limit} сут (WINDCONE_MAX_DAYS={settings.max_days})",
+              file=sys.stderr)
+        raise SystemExit(2)
+
     init = (datetime.fromisoformat(args.init).replace(tzinfo=timezone.utc)
             if args.init else datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0))
 
