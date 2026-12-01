@@ -68,7 +68,7 @@ weights once (4.8 GB), and starts both containers. Open
 <http://localhost:8080>, choose a horizon and press «Обновить»; the first forecast
 takes about 13 minutes on a 16 GB card.
 
-The compose file uses two images from GHCR:
+The compose file only pulls two images from GHCR; nothing is built locally:
 
 | Image | Contents |
 |---|---|
@@ -76,13 +76,6 @@ The compose file uses two images from GHCR:
 | `ghcr.io/smirnovegorv/windcone-web` | nginx and the static map page |
 
 Tags are `latest`, `sha-<short>` and `vX.Y.Z`; `WINDCONE_TAG=v0.1.0` pins one.
-To build everything from source instead (about 15 minutes):
-
-```bash
-./scripts/docker-up.sh --build
-```
-
-The base image is built once and reused by later rebuilds.
 
 ### Local virtual environment
 
@@ -224,8 +217,7 @@ export WINDCONE_IFS_MIRROR=azure
 | Step | Time |
 |---|---|
 | `./scripts/docker-up.sh` (pull ~3.7 GB + 4.8 GB of weights) | 5–15 min, network-bound |
-| `./scripts/docker-up.sh --build` (images from source) | 15–20 min |
-| weight download inside either (4.8 GB) | 3–10 min |
+| weight download inside it (4.8 GB) | 3–10 min |
 | `windcone run --days 1 --source ifs` | ~13 min on a 16 GB card |
 
 ## What to check
@@ -271,6 +263,22 @@ tells you which case you are in.
 
 To publish from a workstation instead: `./scripts/publish.sh v0.1.0` after
 `docker login ghcr.io` with a token that has `write:packages`.
+
+## Building images locally
+
+The quick start never builds anything; this section is for work on the images
+themselves.
+
+```bash
+./scripts/docker-up.sh --build
+```
+
+It builds `windcone-base` (Python + PyTorch) first, then engine and web through
+[compose.build.yaml](compose.build.yaml). The first build takes about 15–20
+minutes; later ones reuse the cached base. `make docker-build` is the same
+command.
+
+`scripts/publish.sh` builds the same images and pushes them to GHCR.
 
 ## Notes
 

@@ -13,6 +13,7 @@ run:
 serve:
 	windcone serve
 
+# docker pulls the published images; docker-build builds them from this checkout.
 docker:
 	./scripts/docker-up.sh
 

@@ -24,7 +24,9 @@ EOF
   esac
 done
 
-compose=(docker compose)
+# The base file is always named explicitly: an exported COMPOSE_FILE could
+# otherwise pull in the build overlay and make `up` build a missing image.
+compose=(docker compose -f compose.yaml)
 if [ "$mode" = "build" ]; then
   echo "→ базовый образ: python + torch (несколько минут)"
   docker build -f Dockerfile.base -t windcone-base:local .
@@ -36,7 +38,7 @@ else
   echo "→ готовые образы:"
   echo "    ${WINDCONE_REGISTRY:-ghcr.io/smirnovegorv}/windcone-engine:${WINDCONE_TAG:-latest}"
   echo "    ${WINDCONE_REGISTRY:-ghcr.io/smirnovegorv}/windcone-web:${WINDCONE_TAG:-latest}"
-  if ! docker compose pull; then
+  if ! "${compose[@]}" pull; then
     echo "не удалось скачать образы: проверьте WINDCONE_TAG/WINDCONE_REGISTRY" >&2
     echo "или соберите их из исходников: ./scripts/docker-up.sh --build" >&2
     exit 1
