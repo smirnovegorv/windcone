@@ -65,6 +65,9 @@ cd windcone
 ./scripts/docker-up.sh
 ```
 
+On Windows run `scripts\docker-up.bat` (`.\scripts\docker-up.bat` from
+PowerShell) instead; it pulls the same images and does not need a WSL shell.
+
 The script pulls the published images (about 3.7 GB), downloads the Aurora
 weights once (4.8 GB), and starts both containers. Open
 <http://localhost:8080>, choose a horizon and press «Обновить»; the first forecast
@@ -98,19 +101,32 @@ Open <http://localhost:8000>.
 environment from the `[project.scripts]` entry point, so activate `.venv` or call
 `.venv/bin/windcone` by path.
 
-### Windows (WSL2)
+### Windows
 
-Run the same commands inside a WSL terminal (`wsl` in PowerShell). Windows
-provides the GPU driver, Docker Desktop and the browser; everything else runs in
-Linux. Prerequisites: Windows 11, a recent NVIDIA driver, `wsl --install -d Ubuntu`,
-and Docker Desktop running for the Docker path.
+Prerequisites: Windows 11, a recent NVIDIA driver and Docker Desktop with the
+WSL2 backend running. Containers still run in Docker Desktop's WSL2 VM, but the
+commands run in `cmd.exe` or PowerShell; no WSL shell is needed. From `cmd.exe`:
+
+```bat
+git clone https://github.com/smirnovegorv/windcone.git
+cd windcone
+scripts\docker-up.bat
+```
+
+From PowerShell start it with `.\scripts\docker-up.bat`. `scripts\docker-down.bat`
+stops the stack; `scripts\docker-up.bat --build` builds the images from the
+checkout instead of pulling them.
 
 Check the GPU is visible first:
 
-```bash
+```bat
 nvidia-smi
 docker run --rm --gpus all nvidia/cuda:12.8.1-base-ubuntu24.04 nvidia-smi
 ```
+
+The local virtual environment path (`scripts/setup.sh` and `windcone serve`) is
+Linux-only: run it inside WSL (`wsl` in PowerShell). The shell scripts work
+there too. WSL-specific notes for that path:
 
 | Thing | Why | What to do |
 |---|---|---|

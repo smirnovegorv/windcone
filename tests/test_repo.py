@@ -6,7 +6,8 @@ import pathlib
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 SKIP = {".git", ".venv", "data", "runs", "__pycache__", "vendor", ".pytest_cache"}
-TEXT = {".toml", ".yaml", ".yml", ".py", ".md", ".sh", ".txt", ".js", ".css", ".html"}
+TEXT = {".toml", ".yaml", ".yml", ".py", ".md", ".sh", ".txt", ".js", ".css", ".html",
+        ".bat", ".cmd"}
 
 
 def test_no_utf8_bom():

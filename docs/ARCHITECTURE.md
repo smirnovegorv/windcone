@@ -33,7 +33,9 @@ counts the estimate down between polls and fills the bar inside the current step
 Earth2Studio, Aurora) and `windcone-web` (nginx and the page) — so a fresh
 checkout builds nothing. `compose.build.yaml` is the local-build overlay:
 `scripts/docker-up.sh --build` builds `windcone-base` (Python + PyTorch) first
-and passes it as the `BASE` build arg.
+and passes it as the `BASE` build arg. `scripts/docker-up.bat` is the same flow
+for Windows (`cmd.exe` or PowerShell), and `scripts/docker-down.bat` stops the
+stack.
 
 `.github/workflows/images.yml` publishes all three to GHCR. The base is tagged
 by a hash of `Dockerfile.base` and rebuilt only when that file changes, so engine
