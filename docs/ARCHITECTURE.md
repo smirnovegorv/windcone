@@ -14,6 +14,7 @@ app (FastAPI, GPU)         api.py: jobs, models, runs, tiles, point
 runner.run_forecast(spec)  the only boundary of the system
   ├── models.py            registry: model_id → Earth2Studio class
   ├── ic.py                initial conditions (+ cache)
+  ├── openmeteo.py         GPU-free GFS preview from the Open-Meteo API
   └── store.py             runs/<id>/{forecast.nc, meta.json}, retention
 ```
 
@@ -51,6 +52,19 @@ An engine is an Earth2Studio prognostic model. Adding one is a single entry in
 "pangu-24h": ModelSpec("pangu-24h", "Pangu24", step_hours=24, max_days=10, ...)
 ```
 
+Models with weights declare `min_ram_gb` and `min_vram_gb`; the API and the
+runner refuse a job when the container RAM or the GPU cannot meet them, so an
+undersized Docker VM fails cleanly instead of being OOM-killed and restarted.
+
+`open-meteo-gfs` is not an Earth2Studio engine. It is registered with
+`provider="open-meteo"`; the runner branches before `load_model`/`ic.build` and
+fills the same artifact from the latest GFS surface fields. `openmeteo.py`
+downloads a coarse grid (12° by default), caches the raw six-hourly values per
+cycle in `<cache>/openmeteo/`, interpolates them to 0.25° and converts the units
+(°C→K, hPa→Pa, wind speed/direction→u/v, %→fraction, mm→m). It is meant for map
+work without a GPU; Open-Meteo data are CC BY 4.0 and the free API counts every
+coordinate against 600 calls/minute.
+
 If the family needs extra dependencies, build the image with
 `--build-arg EXTRAS=onnx` instead of `aurora`.
 
@@ -63,6 +77,9 @@ runs/<run_id>/tiles/        rendered tile cache
 ```
 
 The web layer knows only this contract. `meta.json` is what `/v1/runs` lists.
+`/v1/runs/{id}/layers` exposes only layers whose variables exist in the
+artifact, so a persistence run does not offer clouds or precipitation; tiles and
+the wind field also return 404 instead of a traceback when a variable is absent.
 
 ## Data
 

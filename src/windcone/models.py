@@ -35,6 +35,10 @@ class ModelSpec:
     weights: WeightsSpec | None = None
     weights_dir_name: str = "aurora"
     variables: tuple[str, ...] | None = None
+    min_ram_gb: float = 0.0
+    min_vram_gb: float = 0.0
+    source: str = "synthetic"
+    provider: str = "earth2studio"
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -44,6 +48,10 @@ class ModelSpec:
             "description": self.description,
             "requires_download": self.weights is not None,
             "weights_repo": self.weights.repo if self.weights else None,
+            "min_ram_gb": self.min_ram_gb,
+            "min_vram_gb": self.min_vram_gb,
+            "source": self.source,
+            "provider": self.provider,
         }
 
 
@@ -72,6 +80,19 @@ REGISTRY: dict[str, ModelSpec] = {
         extra="aurora",
         weights=AURORA_WEIGHTS,
         weights_dir_name="aurora",
+        min_ram_gb=12.0,
+        min_vram_gb=12.0,
+        source="ifs",
+    ),
+    "open-meteo-gfs": ModelSpec(
+        model_id="open-meteo-gfs",
+        cls="OpenMeteoGFS",
+        step_hours=6,
+        max_days=4,
+        description="Open-Meteo GFS surface fields, for UI testing (no GPU).",
+        provider="open-meteo",
+        source="open-meteo",
+        variables=("t2m", "msl", "u10m", "v10m", "tcc", "tp1h"),
     ),
 }
 
@@ -81,6 +102,53 @@ def get_spec(model_id: str) -> ModelSpec:
         return REGISTRY[model_id]
     except KeyError:
         raise KeyError(f"unknown model {model_id!r}; known: {', '.join(REGISTRY)}") from None
+
+
+def _mem_total_gb() -> float:
+    """RAM visible in the container, which is the Docker Desktop/WSL VM size."""
+    try:
+        with open("/proc/meminfo", encoding="ascii") as handle:
+            for line in handle:
+                if line.startswith("MemTotal:"):
+                    return int(line.split()[1]) / (1024 ** 2)
+    except OSError:
+        pass
+    return 0.0
+
+
+def _gpu_vram_gb() -> float:
+    try:
+        import torch
+
+        if torch.cuda.is_available():
+            return torch.cuda.get_device_properties(0).total_memory / 1e9
+    except Exception:  # noqa: BLE001 - torch or CUDA may be absent
+        pass
+    return 0.0
+
+
+def capacity_error(spec: ModelSpec, device: str = "cuda") -> str | None:
+    """Why this host cannot run the engine, or None when it can.
+
+    Aurora 1.5 needs ~21 GB of GPU-addressable memory. On a small GPU the rest
+    has to page through host RAM, and without enough of it the WSL OOM killer
+    kills the API process. Refuse the job instead of losing the server.
+    """
+    if spec.weights is None:
+        return None
+
+    problems = []
+    ram = _mem_total_gb()
+    if spec.min_ram_gb and ram and ram < spec.min_ram_gb:
+        problems.append(f"only {ram:.1f} GB RAM is available ({spec.min_ram_gb:g} GB required)")
+    if str(device).startswith("cuda") and spec.min_vram_gb:
+        vram = _gpu_vram_gb()
+        if vram and vram < spec.min_vram_gb:
+            problems.append(f"the GPU has {vram:.1f} GB VRAM ({spec.min_vram_gb:g} GB required)")
+    if not problems:
+        return None
+    return (f"{spec.model_id} cannot run here: " + "; ".join(problems)
+            + ". Use --model persistence or a host with more memory.")
 
 
 @lru_cache(maxsize=4)

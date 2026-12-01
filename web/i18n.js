@@ -85,6 +85,7 @@
       "job.chipError": "прогноз: ошибка",
       "job.chipDone": "прогноз готов",
       "job.noConnection": "нет связи с сервером: {error}",
+      "job.lost": "сервер перезапустился, задание потеряно — смотрите логи контейнера",
       "job.error": "ошибка",
 
       "stage.queued": "в очереди",
@@ -95,7 +96,7 @@
       "stage.writing": "записываю результат",
       "stage.done": "готово",
       "stageShort.loading_model": "модель",
-      "stageShort.initial_conditions": "данные IFS",
+      "stageShort.initial_conditions": "данные",
       "stageShort.rolling_out": "расчёт",
       "stageShort.writing": "запись",
       "stageShort.done": "готово",
@@ -190,6 +191,7 @@
       "job.chipError": "forecast: error",
       "job.chipDone": "forecast ready",
       "job.noConnection": "no connection to the server: {error}",
+      "job.lost": "the server restarted and the job was lost — check the container log",
       "job.error": "error",
 
       "stage.queued": "queued",
@@ -200,7 +202,7 @@
       "stage.writing": "writing the result",
       "stage.done": "done",
       "stageShort.loading_model": "model",
-      "stageShort.initial_conditions": "IFS data",
+      "stageShort.initial_conditions": "data",
       "stageShort.rolling_out": "compute",
       "stageShort.writing": "write",
       "stageShort.done": "done",

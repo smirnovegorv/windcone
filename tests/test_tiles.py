@@ -104,3 +104,16 @@ def test_isobars_continue_across_tiles():
 
     seam = np.abs(left[:, -1] - right[:, 0]).mean()
     assert seam < 12, f"visible seam at the tile border: {seam:.1f}"
+
+
+def test_available_layers_skip_missing_variables():
+    names = ["t2m", "msl", "u10m", "v10m"]
+    assert [layer.layer_id for layer in tiles.available_layers(names)] == [
+        "t2m", "wind", "msl",
+    ]
+
+
+def test_wind_layer_needs_both_components():
+    assert [layer.layer_id for layer in tiles.available_layers(["t2m", "msl", "u10m"])] == [
+        "t2m", "msl",
+    ]

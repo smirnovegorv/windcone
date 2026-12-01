@@ -16,7 +16,19 @@ async function detectApi() {
 
 async function api(path, options) {
   const response = await fetch(API + path, options);
-  if (!response.ok) throw new Error(`${response.status} ${await response.text()}`);
+  if (!response.ok) {
+    const text = await response.text();
+    let message = text;
+    try {
+      const payload = JSON.parse(text);
+      if (payload && typeof payload.detail === "string") message = payload.detail;
+    } catch (error) {
+      /* keep the raw response text */
+    }
+    const error = new Error(message);
+    error.status = response.status;
+    throw error;
+  }
   return response.json();
 }
 
@@ -695,6 +707,20 @@ async function pollJob() {
     applyTiming(status);
     job.log = status.log || [];
   } catch (error) {
+    if (error.status === 404) {
+      job.state = "failed";
+      job.error = error.message;
+      job.log = job.log.concat([{
+        t: new Date().toISOString(),
+        level: "error",
+        text: t("job.lost"),
+      }]);
+      sessionStorage.removeItem(JOB_KEY);
+      updateChip();
+      renderJobPanel();
+      jobUnwatch();
+      return;
+    }
     job.log = job.log.concat([{
       t: new Date().toISOString(),
       level: "error",
@@ -774,6 +800,14 @@ async function restoreJob() {
 }
 
 function renderRunInfo() {
+  const dataAttrib = $("data-attrib");
+  if (dataAttrib) {
+    if (state.runMeta && state.runMeta.source === "open-meteo") {
+      dataAttrib.innerHTML = ' · <a href="https://open-meteo.com/" target="_blank" rel="noopener">Weather data by Open-Meteo.com</a>';
+    } else {
+      dataAttrib.textContent = "";
+    }
+  }
   if (state.runError) {
     $("run-info").textContent = t("error.noData", { error: state.runError });
     return;

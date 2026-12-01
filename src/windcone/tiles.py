@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import math
+from collections.abc import Iterable
 from dataclasses import dataclass
 from functools import lru_cache
 
@@ -55,6 +56,24 @@ LAYERS: dict[str, Layer] = {
                   kind="precip", alpha_max=0.85),
     "msl": Layer("msl", "msl", "pressure", "hpa", 960.0, 1050.0, "coolwarm", "Давление"),
 }
+
+
+def layer_variables(layer: Layer) -> tuple[str, ...]:
+    """Variables a layer reads from the run artifact."""
+    if layer.layer_id == "wind":
+        return ("u10m", "v10m")
+    return (layer.variable,)
+
+
+def available_layers(names: Iterable[str]) -> list[Layer]:
+    """Layers whose variables are all present in an artifact.
+
+    Persistence runs only carry t2m, msl, u10m and v10m, so their layer list
+    must not offer clouds or precipitation.
+    """
+    present = set(names)
+    return [layer for layer in LAYERS.values()
+            if all(variable in present for variable in layer_variables(layer))]
 
 
 def resolve_unit(layer: Layer, unit: str | None) -> str:

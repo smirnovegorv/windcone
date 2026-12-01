@@ -10,9 +10,9 @@ from typing import Callable
 import numpy as np
 import xarray as xr
 
-from . import ic, store
+from . import ic, openmeteo, store
 from .config import Settings
-from .models import ModelSpec, get_spec, load_model
+from .models import ModelSpec, capacity_error, get_spec, load_model
 
 Progress = Callable[..., None]
 
@@ -71,34 +71,53 @@ def run_forecast(spec: JobSpec, settings: Settings, progress: Progress | None = 
         raise ValueError(f"{spec.model_id}: at most {limit} days here "
                          f"(WINDCONE_MAX_DAYS={settings.max_days})")
 
+    problem = capacity_error(model_spec, settings.device)
+    if problem:
+        raise ValueError(problem)
+
     # Reanalysis and forecast sources only publish 00/06/12/18 UTC cycles.
-    if spec.source in ("ifs", "gfs"):
+    # The Open-Meteo preview keeps the nominal cycle, but its fields come from
+    # the latest GFS run available upstream.
+    if model_spec.provider == "open-meteo":
+        spec = replace(spec, source="open-meteo", init_time=cycle_floor(spec.init_time))
+    elif spec.source in ("ifs", "gfs"):
         spec = replace(spec, init_time=cycle_floor(spec.init_time))
 
-    report("loading_model", 0.02)
-    model = load_model(spec.model_id, str(settings.weights_dir), settings.device)
-
-    report("initial_conditions", 0.10)
-    x = ic.build(model, spec.source, spec.init_time, settings, progress=report)
-    actual_init = datetime.fromisoformat(x.attrs.get("init_utc", spec.init_time.isoformat()))
-
     steps = max(1, spec.days * 24 // model_spec.step_hours)
-    report("rolling_out", 0.15)
-    iterator = model.create_iterator(x)
+    substituted = ""
 
-    frames: list[xr.Dataset] = []
-    for index in range(steps):
-        step = next(iterator)
-        frames.append(_step_to_dataset(step, actual_init))
-        # The iterator only reports whole steps, so step/step count is the finest
-        # progress the engine can give; the caller extrapolates the rest.
-        report("rolling_out", 0.15 + 0.75 * (index + 1) / steps,
-               step=index + 1, steps=steps)
+    if model_spec.provider == "open-meteo":
+        actual_init = spec.init_time
+        report("initial_conditions", 0.10)
+        forecast = openmeteo.fetch_forecast(
+            actual_init, steps, max_steps=limit * 4,
+            cache_dir=settings.cache_dir, progress=report,
+        )
+    else:
+        report("loading_model", 0.02)
+        model = load_model(spec.model_id, str(settings.weights_dir), settings.device)
 
-    forecast = xr.concat(frames, dim="time")
-    forecast = xr.Dataset({name: xr.DataArray(_to_numpy(var), dims=var.dims,
-                                              coords=var.coords)
-                           for name, var in forecast.data_vars.items()})
+        report("initial_conditions", 0.10)
+        x = ic.build(model, spec.source, spec.init_time, settings, progress=report)
+        actual_init = datetime.fromisoformat(x.attrs.get("init_utc", spec.init_time.isoformat()))
+
+        report("rolling_out", 0.15)
+        iterator = model.create_iterator(x)
+
+        frames: list[xr.Dataset] = []
+        for index in range(steps):
+            step = next(iterator)
+            frames.append(_step_to_dataset(step, actual_init))
+            # The iterator only reports whole steps, so step/step count is the finest
+            # progress the engine can give; the caller extrapolates the rest.
+            report("rolling_out", 0.15 + 0.75 * (index + 1) / steps,
+                   step=index + 1, steps=steps)
+
+        forecast = xr.concat(frames, dim="time")
+        forecast = xr.Dataset({name: xr.DataArray(_to_numpy(var), dims=var.dims,
+                                                  coords=var.coords)
+                               for name, var in forecast.data_vars.items()})
+        substituted = x.attrs.get("substituted", "")
 
     report("writing", 0.92)
     run_id = store.new_run_id(spec.model_id, actual_init)
@@ -114,7 +133,7 @@ def run_forecast(spec: JobSpec, settings: Settings, progress: Progress | None = 
         "step_hours": model_spec.step_hours,
         "variables": sorted(forecast.data_vars),
         "source": spec.source,
-        "substituted": x.attrs.get("substituted", ""),
+        "substituted": substituted,
         "created_at": datetime.now(timezone.utc).isoformat(),
         "artifact": store.ARTIFACT,
     })

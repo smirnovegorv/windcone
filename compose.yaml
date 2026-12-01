@@ -9,6 +9,7 @@ services:
       WINDCONE_KEEP_RUNS: "${WINDCONE_KEEP_RUNS:-3}"
       WINDCONE_DEVICE: "${WINDCONE_DEVICE:-cuda}"
       WINDCONE_IFS_MIRROR: "${WINDCONE_IFS_MIRROR:-google}"
+      WINDCONE_OPENMETEO_RES: "${WINDCONE_OPENMETEO_RES:-12}"
     volumes:
       - windcone-data:/data
     ports:

@@ -20,7 +20,7 @@ from pydantic import BaseModel, Field
 from . import store
 from . import tiles as tile_render
 from .config import Settings
-from .models import REGISTRY, ModelNotReady
+from .models import REGISTRY, ModelNotReady, capacity_error
 from .runner import JobSpec, day_limit, run_forecast
 
 settings = Settings.from_env()
@@ -168,7 +168,7 @@ def models() -> dict[str, Any]:
     return {"models": [{**spec.as_dict(),
                         "days_limit": day_limit(spec, settings),
                         "weights_ready": _weights_ready(spec),
-                        "source": "ifs" if spec.weights else "synthetic"}
+                        "source": spec.source}
                        for spec in REGISTRY.values()]}
 
 
@@ -183,10 +183,15 @@ def _weights_ready(spec) -> bool:
 def create_job(request: JobRequest) -> dict[str, Any]:
     if request.model_id not in REGISTRY:
         raise HTTPException(404, f"unknown model {request.model_id!r}")
-    limit = day_limit(REGISTRY[request.model_id], settings)
+    model_spec = REGISTRY[request.model_id]
+    limit = day_limit(model_spec, settings)
     if request.days > limit:
         raise HTTPException(400, f"{request.model_id}: {request.days} days requested, "
                                  f"limit is {limit}")
+
+    problem = capacity_error(model_spec, settings.device)
+    if problem:
+        raise HTTPException(400, problem)
 
     # A timestamp without a zone comes from a hand-written request: treat it as UTC.
     init = request.init_time
@@ -272,11 +277,12 @@ def get_layers(run_id: str) -> dict[str, Any]:
     with _RENDER_LOCK:
         ds = _open_run(str(path))
         steps = [str(t)[:19] for t in ds["time"].values]
+        layers = tile_render.available_layers(ds.data_vars)
     return {
         "steps": steps,
         "layers": [{"id": layer.layer_id, "label": layer.label, "unit": layer.default_unit,
                     "family": layer.family}
-                   for layer in tile_render.LAYERS.values()],
+                   for layer in layers],
     }
 
 
@@ -305,6 +311,8 @@ def get_windfield(run_id: str, step: int, width: int = 512, height: int = 256) -
 
     with _RENDER_LOCK:
         ds = _open_run(str(path / store.ARTIFACT))
+        if not {"u10m", "v10m"} <= set(ds.data_vars):
+            raise HTTPException(404, "wind field not available for this run")
         index = max(0, min(ds.sizes["time"] - 1, step))
         cache = path / "tiles" / (
             f"windfield_{index}_{width}x{height}_v{tile_render.TILE_VERSION}.png")
@@ -337,6 +345,8 @@ def get_tile(run_id: str, layer: str, step: int, z: int, x: int, y: int,
 
     with _RENDER_LOCK:
         ds = _open_run(str(path / store.ARTIFACT))
+        if not all(variable in ds for variable in tile_render.layer_variables(layer_spec)):
+            raise HTTPException(404, "layer not available for this run")
         index = max(0, min(ds.sizes["time"] - 1, step))
         png = tile_render.render_tile(ds.isel(time=index), layer, z, x, y, unit,
                                       extremes=_extremes(run_id, index))

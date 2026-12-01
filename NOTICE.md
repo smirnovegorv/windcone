@@ -14,6 +14,10 @@ other parties and are distributed under their own terms.
 
 - **ECMWF open data** (IFS HRES) — CC BY 4.0, no API key required.
 - **NOAA GFS** — public domain.
+- **Open-Meteo** — the `open-meteo-gfs` preview model; API data are CC BY 4.0,
+  weather data by [Open-Meteo.com](https://open-meteo.com/). The free API is
+  intended for non-commercial use and is rate-limited (600 calls per minute,
+  one requested coordinate counts as one call).
 
 ## Basemap
 

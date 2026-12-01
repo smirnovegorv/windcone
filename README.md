@@ -35,6 +35,8 @@ The same window while the forecast runs: stages, progress and the log.
 
 - a global 0.25° forecast from Microsoft Aurora 1.5, initialised with ECMWF IFS
   open data — no API key, no account;
+- an Open-Meteo GFS preview (`open-meteo-gfs`) that needs no GPU and shows real
+  global fields, for working on the map;
 - five layers: temperature, wind, clouds, precipitation, pressure;
 - labelled isobars and `L`/`H` markers at pressure centres;
 - animated wind particles driven by the forecast field;
@@ -49,11 +51,18 @@ The same window while the forecast runs: stages, progress and the log.
 - an NVIDIA GPU with 16 GB of VRAM. Aurora 1.5 needs about 21 GB of GPU-addressable
   memory, so a 16 GB card works by paging through host memory (a few minutes per
   6-hour step), and a 12 GB card either pages heavily or stops with
-  `CUDA out of memory`;
+  `CUDA out of memory`; an 8 GB card is below the minimum;
+- at least 32 GB of system RAM for Aurora 1.5, with Docker Desktop's WSL2 VM
+  given enough of it (Settings → Resources → Memory). Paging happens through
+  host memory: on a 16 GB machine the WSL out-of-memory killer stops the app
+  during the run; the server checks these limits before starting a model with
+  weights and returns an error instead of letting the OOM killer restart it;
 - about 25 GB of free disk (the images take about 12 GB unpacked, the weights
   4.8 GB, plus a few runs; the download itself is about 3.7 GB);
 - Linux, or Windows 11 with WSL2 and Docker Desktop;
-- for the local path only: Python 3.11+.
+- for the local path only: Python 3.11+;
+- for `open-meteo-gfs` only: outbound HTTPS, no GPU and no weights; the coarse
+  grid is cached in the data volume.
 
 ## Quick start
 
@@ -155,6 +164,14 @@ left — with a log underneath, and can be minimised; the status pill in the hea
 brings it back. One forecast occupies the GPU at a time, so a second request waits
 in the queue.
 
+The model list also has `open-meteo-gfs`: it downloads the latest GFS surface
+fields from [Open-Meteo](https://open-meteo.com/) and interpolates a 12° grid to
+0.25°. It is for map/UI work, not a forecast model; one fetch uses 480 API calls
+and is cached per 6-hour cycle. `WINDCONE_OPENMETEO_RES=15` (312 calls) or `20`
+(180 calls) trades detail for fewer calls; the free Open-Meteo API is
+non-commercial and limited to 600 calls per minute, and one requested coordinate
+counts as one call.
+
 The time slider has one tick per model step. Aurora produces fixed six-hour
 steps, so intermediate hours cannot be requested; the date and UTC hour are
 shown above the slider.
@@ -197,6 +214,7 @@ the same names work as environment variables for local runs.
 | `WINDCONE_IFS_MIRROR` | `google` | `google`, `aws`, `azure` or `ecmwf`; AWS rate-limits bulk prefixes |
 | `WINDCONE_IFS_RETRIES` | `5` | retries per mirror request |
 | `WINDCONE_IFS_RETRY_AFTER` | `10` | seconds between retries |
+| `WINDCONE_OPENMETEO_RES` | `12` | preview grid in degrees: 12° = 480 calls, 15° = 312, 20° = 180 |
 
 If one mirror answers `503`, switch to another:
 
@@ -249,6 +267,7 @@ export WINDCONE_IFS_MIRROR=azure
 | `./scripts/check.sh` | `28 passed`, then `проверка пройдена` |
 | `windcone models` | two engines, one needs `init` |
 | `windcone run --model persistence --days 1` | a `.nc` file with 4 steps |
+| `windcone run --model open-meteo-gfs --days 1` | a `.nc` file with 4 steps of real GFS fields |
 | `curl localhost:8000/health` | `{"status":"ok","gpu":{...}}` |
 | `curl localhost:8000/v1/runs` | a list with your run |
 | `.../v1/runs/<id>/point?lat=59.85&lon=30.14` | nearest grid point and a series |
@@ -265,9 +284,11 @@ export WINDCONE_IFS_MIRROR=azure
 | `CUDA out of memory` | Aurora 1.5 needs ~21 GB of GPU-addressable memory | a 16 GB card, or `--model persistence` |
 | `SourceNotReady` | source not wired or cycle unpublished | `--source ifs`, or wait for the next cycle |
 | `503` from ECMWF | mirror overloaded | `export WINDCONE_IFS_MIRROR=azure` |
+| Open-Meteo `429` | free API limit: 600 weighted calls/minute, one coordinate is one call | wait a minute; the grid is cached per cycle, or use `WINDCONE_OPENMETEO_RES=15`/`20` |
 | Map is grey or empty | WebGL disabled in the browser | enable hardware acceleration |
 | Map is one colour | `persistence` or `synthetic` gives a constant field | run Aurora on IFS |
 | `docker compose` sees no GPU | Docker Desktop or the container toolkit is missing | check `nvidia-smi` inside the container |
+| Server restarts during a forecast | Docker/WSL ran out of memory: the app was OOM-killed (`exit 137`) and `restart: unless-stopped` started it again | `docker inspect windcone-app-1 --format "{{.RestartCount}}"`, `wsl -d docker-desktop -- dmesg`, then give Docker Desktop more memory/RAM or run `persistence` |
 | Tests fail on import | environment not activated | `source .venv/bin/activate` |
 
 ## Publishing images
