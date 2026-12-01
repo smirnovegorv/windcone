@@ -263,9 +263,11 @@ base without pushing. The base image is tagged with a hash of `Dockerfile.base`,
 so it is rebuilt only when that file changes; `workflow_dispatch` has a
 `rebuild_base` switch for the rest.
 
-GHCR packages start private even when the repository is public. After the first
-run, set each package to Public in its package settings, otherwise anonymous
-`docker compose pull` fails; making a package public cannot be undone.
+If `docker compose pull` fails with `denied`, the GHCR packages are private:
+open each package's settings and make it Public (this cannot be undone).
+Packages linked to a public repository are often readable anonymously already;
+`docker buildx imagetools inspect ghcr.io/smirnovegorv/windcone-engine:latest`
+tells you which case you are in.
 
 To publish from a workstation instead: `./scripts/publish.sh v0.1.0` after
 `docker login ghcr.io` with a token that has `write:packages`.
