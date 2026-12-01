@@ -46,6 +46,8 @@ image: `windcone init` downloads them into the data volume.
 
 ## Models
 
+The registry has three entries: the local Earth2Studio engines `persistence`
+and `aurora-1.5-6h`, and the `open-meteo-gfs` data preview described below.
 An engine is an Earth2Studio prognostic model. Adding one is a single entry in
 `models.REGISTRY`; the example below would also need the matching `EXTRAS` and
 weights:
