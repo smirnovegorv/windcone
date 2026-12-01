@@ -40,6 +40,8 @@ The same window while the forecast runs: stages, progress and the log.
 - animated wind particles driven by the forecast field;
 - a point panel: click anywhere, see every variable for every step;
 - an update dialog with model, cycle, horizon, progress and a live log;
+- an RU/EN interface switch that remembers the choice and follows the browser
+  language on the first visit;
 - one `docker compose`, two images, no `make`.
 
 ## Requirements
@@ -126,6 +128,10 @@ Native Windows Python is not supported: Earth2Studio and Aurora target Linux.
 Layers: temperature (`t2m`), wind (`u10m`/`v10m`), clouds (`tcc`), precipitation
 (`tp1h`), pressure (`msl`). Units switch in the header: °C/°F, м/с, км/ч,
 миль/ч, узлы, мм/ч, дюйм/ч, гПа, мм рт. ст., дюйм рт. ст.
+
+The RU/EN switch in the header changes the interface language; the choice is
+saved in the browser, and a first visit follows the browser (OS) language.
+`?lang=en` or `?lang=ru` opens a link in that language.
 
 «Обновить прогноз» opens a dialog: model, UTC cycle and horizon. The same window
 then shows the job stage by stage — the step being computed and the estimated time
@@ -232,6 +238,7 @@ export WINDCONE_IFS_MIRROR=azure
 | `.../v1/runs/<id>/point?lat=59.85&lon=30.14` | nearest grid point and a series |
 | `.../v1/runs/<id>/tiles/t2m/0/2/2/1.png` | a PNG tile |
 | browser | map, five layers, labelled pressure, wind toggle, slider, point panel |
+| RU/EN switch | labels change, and a reload keeps the chosen language |
 | «Обновить прогноз» | dialog with model, cycle, horizon, progress and log |
 
 ## Troubleshooting

@@ -99,3 +99,12 @@ fading trail, and are drawn in four batched stroke passes per frame.
 
 NetCDF4 datasets are not thread-safe, so reads take a render lock; tiles are
 cached, so the first view of a layer is the only one that pays for it.
+
+## Localisation
+
+`web/i18n.js` holds the RU/EN dictionary, plural rules, locale detection and the
+translator; `web/app.js` renders every dynamic label through it and formats
+numbers and dates with `Intl` for the chosen locale. The language comes from
+`?lang=`, then `localStorage`, then `navigator.languages`, and falls back to
+English. Job-log lines arrive from the API in Russian; the known ones are
+translated in the browser, unknown errors pass through unchanged.

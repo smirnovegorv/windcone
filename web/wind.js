@@ -118,7 +118,11 @@ class WindParticles {
       this._frame(now);
     } catch (error) {
       const element = document.getElementById("run-info");
-      if (element) element.textContent = "wind frame: " + error.message;
+      if (element) {
+        element.textContent = window.I18n
+          ? window.I18n.t("error.windFrame", { error: error.message })
+          : "wind frame: " + error.message;
+      }
       console.error(error);
       this.rafId = requestAnimationFrame((time) => this.step(time));
     }

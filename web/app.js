@@ -20,17 +20,24 @@ async function api(path, options) {
   return response.json();
 }
 
+const I18N = window.I18n;
+const t = (key, params) => I18N.t(key, params);
+const tn = (key, count, params) => I18N.tn(key, count, params);
+
 const UNIT_OPTIONS = {
-  temp: [["c", "°C"], ["f", "°F"]],
-  wind: [["ms", "м/с"], ["kmh", "км/ч"], ["mph", "миль/ч"], ["kn", "узлы"]],
-  precip: [["mmh", "мм/ч"], ["inh", "дюйм/ч"]],
-  pressure: [["hpa", "гПа"], ["mmhg", "мм рт. ст."], ["inhg", "дюйм рт. ст."]],
-  cloud: [["frac", "0–1"]],
+  temp: ["c", "f"],
+  wind: ["ms", "kmh", "mph", "kn"],
+  precip: ["mmh", "inh"],
+  pressure: ["hpa", "mmhg", "inhg"],
+  cloud: ["frac"],
 };
 
 const state = {
   runId: null,
   runs: [],
+  runMeta: null,
+  runLoaded: false,
+  runError: null,
   layers: [],
   layer: "t2m",
   step: 0,
@@ -40,6 +47,44 @@ const state = {
 };
 
 const $ = (id) => document.getElementById(id);
+
+function localeTag() {
+  return I18N.tag();
+}
+
+function layerLabel(layer) {
+  const key = `layer.${layer.id}`;
+  const label = t(key);
+  return label === key ? layer.label : label;
+}
+
+function unitLabel(code) {
+  const key = `unit.${code}`;
+  const label = t(key);
+  return label === key ? code : label;
+}
+
+function stageLabel(code) {
+  const key = `stage.${code}`;
+  const label = t(key);
+  return label === key ? code : label;
+}
+
+function formatStart(value) {
+  const moment = new Date(value);
+  if (Number.isNaN(moment.getTime())) return String(value).slice(0, 16).replace("T", " ");
+  return moment.toLocaleString(localeTag(), {
+    dateStyle: "short", timeStyle: "short", timeZone: "UTC",
+  });
+}
+
+function formatPointTime(value) {
+  const moment = new Date(`${value}Z`);
+  if (Number.isNaN(moment.getTime())) return String(value).slice(5, 16).replace("T", " ");
+  return moment.toLocaleString(localeTag(), {
+    day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", timeZone: "UTC",
+  });
+}
 
 function familyOf(layerId) {
   return (state.layers.find((l) => l.id === layerId) || {}).family || "temp";
@@ -72,7 +117,7 @@ function convert(value, family, units) {
 
 function fmt(value, digits = 1) {
   if (value === "—" || value === null || value === undefined) return "—";
-  return Number(value).toFixed(digits).replace(".", ",");
+  return I18N.number(value, digits);
 }
 
 // ---------------------------------------------------------------- wind particles
@@ -100,12 +145,12 @@ function setWindEnabled(enabled) {
         try {
           wind.particles.start();
         } catch (error) {
-          $("run-info").textContent = "wind start: " + error.message;
+          $("run-info").textContent = t("error.windStart", { error: error.message });
           console.error(error);
         }
       })
       .catch((error) => {
-        $("run-info").textContent = "wind load: " + error.message;
+        $("run-info").textContent = t("error.windLoad", { error: error.message });
         console.error(error);
       });
   } else {
@@ -161,7 +206,7 @@ function buildMap() {
   try {
     wind.particles = new WindParticles(map, $("wind-canvas"));
   } catch (error) {
-    $("run-info").textContent = "wind init: " + error.message;
+    $("run-info").textContent = t("error.windInit", { error: error.message });
     console.error(error);
   }
   map.on("resize", () => wind.particles && wind.particles.resize());
@@ -212,7 +257,7 @@ function applyStep() {
 function renderLayerButtons() {
   const box = $("layers");
   box.innerHTML = state.layers
-    .map((l) => `<button data-layer="${l.id}" class="${l.id === state.layer ? "active" : ""}">${l.label}</button>`)
+    .map((l) => `<button data-layer="${l.id}" class="${l.id === state.layer ? "active" : ""}">${layerLabel(l)}</button>`)
     .join("");
   box.querySelectorAll("button").forEach((button) => {
     button.addEventListener("click", () => {
@@ -225,8 +270,8 @@ function renderLayerButtons() {
 function renderUnits() {
   const family = familyOf(state.layer);
   const select = $("units");
-  select.innerHTML = UNIT_OPTIONS[family]
-    .map(([value, label]) => `<option value="${value}" ${state.units[family] === value ? "selected" : ""}>${label}</option>`)
+  select.innerHTML = (UNIT_OPTIONS[family] || [])
+    .map((value) => `<option value="${value}" ${state.units[family] === value ? "selected" : ""}>${unitLabel(value)}</option>`)
     .join("");
 }
 
@@ -241,10 +286,11 @@ function updateTimeLabel() {
   const iso = state.times[state.step];
   if (!iso) return;
   const moment = new Date(iso + "Z");
-  const date = moment.toLocaleDateString("ru-RU", { day: "numeric", month: "long", timeZone: "UTC" });
+  const date = moment.toLocaleDateString(localeTag(), { day: "numeric", month: "long", timeZone: "UTC" });
   $("time-label").textContent = `${date}, ${iso.slice(11, 16)} UTC`;
-  $("time-local").textContent = moment.toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" }) + " местное";
-  $("step-hint").textContent = `шаг модели ${stepHours()} ч`;
+  const local = moment.toLocaleTimeString(localeTag(), { hour: "2-digit", minute: "2-digit" });
+  $("time-local").textContent = `${local} ${t("time.local")}`;
+  $("step-hint").textContent = t("time.step", { hours: stepHours() });
   $("time").value = state.step;
   $("time").max = Math.max(0, state.times.length - 1);
 }
@@ -271,20 +317,34 @@ function renderTicks() {
 }
 
 async function updateLegend() {
+  if (!state.runId) return;
   const legend = await api(`/v1/runs/${state.runId}/legend/${state.layer}?units=${unit()}`);
   $("legend-bar").style.background = `linear-gradient(90deg, ${legend.colors.join(",")})`;
   $("legend-min").textContent = fmt(legend.min);
   $("legend-max").textContent = fmt(legend.max);
-  const label = legend.label + (legend.unit === "frac" ? "" : `, ${legend.unit_label || legend.unit}`);
-  $("legend-label").textContent = label;
+
+  let unitName = "";
+  if (legend.unit !== "frac") {
+    const key = `unit.${legend.unit}`;
+    const translated = t(key);
+    unitName = translated === key ? (legend.unit_label || legend.unit) : translated;
+  }
+  const label = layerLabel({ id: state.layer, label: legend.label });
+  $("legend-label").textContent = label + (unitName ? `, ${unitName}` : "");
 }
 
 // ---------------------------------------------------------------- point panel
 async function showPoint(lat, lon) {
   const data = await api(`/v1/runs/${state.runId}/point?lat=${lat.toFixed(3)}&lon=${lon.toFixed(3)}`);
   state.point = data;
-  $("point-title").textContent = `${lat.toFixed(2)}°, ${lon.toFixed(2)}°`;
   $("point-panel").classList.remove("hidden");
+  renderPoint(data);
+}
+
+function renderPoint(data) {
+  const lat = Number(data.lat);
+  const lon = ((Number(data.lon) + 180) % 360 + 360) % 360 - 180;
+  $("point-title").textContent = `${lat.toFixed(2)}°, ${lon.toFixed(2)}°`;
 
   // Not every engine produces every layer (persistence has four variables only),
   // so read defensively and print a dash for the missing ones.
@@ -297,7 +357,7 @@ async function showPoint(lat, lon) {
     const u = value("u10m", index);
     const v = value("v10m", index);
     const speed = Number.isFinite(u) && Number.isFinite(v) ? Math.hypot(u, v) : null;
-    return `<tr><td>${time.slice(5, 16).replace("T", " ")}</td>
+    return `<tr><td>${formatPointTime(time)}</td>
             <td>${num(temp, (x) => convert(x - 273.15, "temp", state.units.temp))}</td>
             <td>${num(speed, (x) => convert(x, "wind", state.units.wind))}</td>
             <td>${num(value("msl", index), (x) => convert(x, "pressure", state.units.pressure), 0)}</td>
@@ -306,7 +366,8 @@ async function showPoint(lat, lon) {
   }).join("");
 
   $("point-body").innerHTML = `<table><thead><tr>
-      <th>время</th><th>T</th><th>ветер</th><th>давл.</th><th>обл.%</th><th>осадки</th>
+      <th>${t("point.time")}</th><th>${t("point.temp")}</th><th>${t("point.wind")}</th>
+      <th>${t("point.pressure")}</th><th>${t("point.cloud")}</th><th>${t("point.precip")}</th>
     </tr></thead><tbody>${rows}</tbody></table>`;
 }
 
@@ -318,33 +379,17 @@ function showAll() {
     const cells = data.series[name].map((v) => `<td>${v === null ? "—" : fmt(v, 3)}</td>`).join("");
     return `<tr><td>${name}</td>${cells}</tr>`;
   }).join("");
-  const head = data.time.map((t) => `<th>${t.slice(5, 16).replace("T", " ")}</th>`).join("");
-  $("modal-body").innerHTML = `<table><thead><tr><th>переменная</th>${head}</tr></thead><tbody>${rows}</tbody></table>`;
+  const head = data.time.map((time) => `<th>${formatPointTime(time)}</th>`).join("");
+  $("modal-body").innerHTML = `<table><thead><tr><th>${t("point.variable")}</th>${head}</tr></thead><tbody>${rows}</tbody></table>`;
   $("modal").classList.remove("hidden");
 }
 
 // ---------------------------------------------------------------- job panel
-const STAGES = [
-  ["loading_model", "модель"],
-  ["initial_conditions", "данные IFS"],
-  ["rolling_out", "расчёт"],
-  ["writing", "запись"],
-  ["done", "готово"],
-];
-const STAGE_TEXT = {
-  queued: "в очереди",
-  loading_model: "загружаю модель",
-  initial_conditions: "получаю начальные условия",
-  downloading_ifs: "скачиваю IFS",
-  rolling_out: "считаю прогноз",
-  writing: "записываю результат",
-  done: "готово",
-};
+const STAGES = ["loading_model", "initial_conditions", "rolling_out", "writing", "done"];
 const STEP_OF = {
   queued: 0, loading_model: 0, initial_conditions: 1, downloading_ifs: 1,
   rolling_out: 2, writing: 3, done: 4,
 };
-const MONTHS = ["янв", "фев", "мар", "апр", "мая", "июн", "июл", "авг", "сен", "окт", "ноя", "дек"];
 
 const MODELS = [];
 const job = {
@@ -356,13 +401,20 @@ function jobActive() {
   return job.state === "queued" || job.state === "running";
 }
 
+function renderModelOptions() {
+  const select = $("job-model");
+  const previous = select.value;
+  select.innerHTML = MODELS
+    .map((m) => `<option value="${m.model_id}">${m.model_id}${m.weights_ready ? "" : t("job.noWeightsSuffix")}</option>`)
+    .join("");
+  if (previous && MODELS.some((m) => m.model_id === previous)) select.value = previous;
+}
+
 async function loadModels() {
   const { models } = await api("/v1/models");
   MODELS.length = 0;
   MODELS.push(...models);
-  $("job-model").innerHTML = models
-    .map((m) => `<option value="${m.model_id}">${m.model_id}${m.weights_ready ? "" : " · нет весов"}</option>`)
-    .join("");
+  renderModelOptions();
   const preferred = models.find((m) => m.model_id === "aurora-1.5-6h" && m.weights_ready) || models[0];
   if (preferred) $("job-model").value = preferred.model_id;
   renderJobForm();
@@ -377,29 +429,38 @@ function renderJobForm() {
   if (!model) return;
   const limit = Math.max(1, model.days_limit || 1);
   const wanted = Math.min(Number($("job-days").value) || 1, limit);
-  $("job-days").innerHTML = Array.from({ length: limit }, (_, i) => i + 1)
-    .map((n) => `<option value="${n}">${n} сут</option>`)
-    .join("");
+  $("job-days").innerHTML = Array.from({ length: limit }, (_, i) => {
+    const days = i + 1;
+    return `<option value="${days}">${tn("job.days", days)}</option>`;
+  }).join("");
   $("job-days").value = String(wanted);
   $("job-start").disabled = !model.weights_ready;
   $("job-hint").textContent = model.weights_ready
-    ? `шаг модели ${model.step_hours} ч, до ${limit} сут`
-    : `веса не скачаны: windcone init --model ${model.model_id}`;
+    ? tn("job.hint", limit, { step: model.step_hours, limit })
+    : t("job.noWeights", { model: model.model_id });
 }
 
-function fillCycles() {
+function fillCycles(preserve = false) {
+  const select = $("job-cycle");
+  const previous = preserve ? select.value : "";
   const now = new Date();
   const floored = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(),
     now.getUTCHours() - (now.getUTCHours() % 6)));
+  const dayMonth = new Intl.DateTimeFormat(localeTag(), {
+    day: "numeric", month: "short", timeZone: "UTC",
+  });
   const options = [];
   for (let back = 0; back < 4; back += 1) {
     const moment = new Date(floored.getTime() - back * 6 * 3600 * 1000);
-    const label = `${moment.getUTCDate()} ${MONTHS[moment.getUTCMonth()]}, `
-      + `${String(moment.getUTCHours()).padStart(2, "0")}:00 UTC`
-      + (back === 0 ? " · последний" : "");
+    const date = dayMonth.format(moment);
+    const label = `${date}, ${String(moment.getUTCHours()).padStart(2, "0")}:00 UTC`
+      + (back === 0 ? ` · ${t("job.latest")}` : "");
     options.push(`<option value="${moment.toISOString()}">${label}</option>`);
   }
-  $("job-cycle").innerHTML = options.join("");
+  select.innerHTML = options.join("");
+  if (previous && Array.from(select.options).some((option) => option.value === previous)) {
+    select.value = previous;
+  }
 }
 
 function showJobPanel() {
@@ -416,14 +477,17 @@ function renderJobPanel() {
   const showForm = job.state === "idle";
   $("job-form").classList.toggle("hidden", !showForm);
   $("job-progress").classList.toggle("hidden", showForm);
-  $("job-title").textContent = showForm ? "Новый прогноз" : "Обновление прогноза";
+  $("job-title").textContent = showForm ? t("job.new") : t("job.update");
   $("job-again").classList.toggle("hidden", jobActive() || showForm);
-  if (showForm) return;
+  if (showForm) {
+    if (MODELS.length) renderJobForm();
+    return;
+  }
 
   const step = STEP_OF[job.stage] ?? 0;
-  $("job-steps").innerHTML = STAGES.map(([, label], index) => {
+  $("job-steps").innerHTML = STAGES.map((stage, index) => {
     const state = job.state === "done" || index < step ? "done" : (index === step ? "active" : "");
-    return `<li class="${state}">${label}</li>`;
+    return `<li class="${state}">${t(`stageShort.${stage}`)}</li>`;
   }).join("");
 
   renderJobBody();
@@ -460,10 +524,12 @@ function mmss(seconds) {
 }
 
 function stateText() {
-  if (job.state === "failed") return "ошибка";
-  if (job.state === "done") return "готово";
-  const stage = STAGE_TEXT[job.stage] || job.stage;
-  return job.step && job.steps ? `${stage} · шаг ${job.step} из ${job.steps}` : stage;
+  if (job.state === "failed") return t("job.error");
+  if (job.state === "done") return t("stage.done");
+  const stage = stageLabel(job.stage);
+  return job.step && job.steps
+    ? `${stage} · ${t("job.stepOf", { step: job.step, steps: job.steps })}`
+    : stage;
 }
 
 function renderJobBody() {
@@ -476,7 +542,9 @@ function renderJobBody() {
   $("job-state").textContent = stateText();
 
   const left = etaLeft();
-  const eta = left === null ? "" : (left < 1 ? " · меньше минуты" : ` · осталось ~${mmss(left)}`);
+  const eta = left === null
+    ? ""
+    : (left < 1 ? ` · ${t("job.lessMinute")}` : ` · ${t("job.eta", { time: mmss(left) })}`);
   $("job-elapsed").textContent = elapsedText() + eta;
 }
 
@@ -517,10 +585,14 @@ function renderJobLog() {
   const atBottom = box.scrollTop + box.clientHeight >= box.scrollHeight - 16;
   for (const line of lines) {
     const moment = new Date(line.t);
-    const clock = Number.isNaN(moment.getTime()) ? "" : moment.toLocaleTimeString("ru-RU");
+    const clock = Number.isNaN(moment.getTime())
+      ? ""
+      : moment.toLocaleTimeString(localeTag(), {
+        hour: "2-digit", minute: "2-digit", second: "2-digit",
+      });
     const row = document.createElement("div");
     row.className = line.level === "error" ? "err" : "";
-    row.textContent = `${clock}  ${line.text}`.trim();
+    row.textContent = `${clock}  ${I18N.log(line.text)}`.trim();
     box.appendChild(row);
   }
   job.seen = job.log.length;
@@ -535,9 +607,13 @@ function setChip(text, kind) {
 }
 
 function updateChip() {
-  if (jobActive()) setChip(`прогноз ${Math.round((job.progress || 0) * 100)}%`, "running");
-  else if (job.state === "failed") setChip("прогноз: ошибка", "error");
-  else if (job.state === "done") setChip("прогноз готов", "done");
+  if (jobActive()) {
+    setChip(t("job.chip", { percent: Math.round((job.progress || 0) * 100) }), "running");
+  } else if (job.state === "failed") {
+    setChip(t("job.chipError"), "error");
+  } else if (job.state === "done") {
+    setChip(t("job.chipDone"), "done");
+  }
 }
 
 function resetJob() {
@@ -620,7 +696,9 @@ async function pollJob() {
     job.log = status.log || [];
   } catch (error) {
     job.log = job.log.concat([{
-      t: new Date().toISOString(), level: "error", text: `нет связи с сервером: ${error.message}`,
+      t: new Date().toISOString(),
+      level: "error",
+      text: t("job.noConnection", { error: error.message }),
     }]);
   }
 
@@ -695,18 +773,40 @@ async function restoreJob() {
   return true;
 }
 
-async function loadRun() {
-  const { runs } = await api("/v1/runs");
-  state.runs = runs;
-  if (!runs.length) {
-    $("run-info").textContent = "прогонов нет — нажмите «Обновить»";
+function renderRunInfo() {
+  if (state.runError) {
+    $("run-info").textContent = t("error.noData", { error: state.runError });
     return;
   }
-  state.runId = runs[0].run_id;
-  const meta = runs[0];
-  $("run-info").textContent =
-    `${meta.job.model_id} · ${meta.source || ""} · старт ${String(meta.job.init_time).slice(0, 16).replace("T", " ")} UTC`;
+  if (!state.runLoaded) {
+    $("run-info").textContent = t("status.loading");
+    return;
+  }
+  if (!state.runMeta) {
+    $("run-info").textContent = t("run.none");
+    return;
+  }
+  const meta = state.runMeta;
+  $("run-info").textContent = t("run.info", {
+    model: meta.job.model_id,
+    source: meta.source || "",
+    time: formatStart(meta.job.init_time),
+  });
+}
 
+async function loadRun() {
+  const { runs } = await api("/v1/runs");
+  state.runError = null;
+  state.runs = runs;
+  state.runLoaded = true;
+  state.runMeta = runs[0] || null;
+  renderRunInfo();
+  if (!runs.length) {
+    state.runId = null;
+    return;
+  }
+
+  state.runId = runs[0].run_id;
   const info = await api(`/v1/runs/${state.runId}/layers`);
   state.times = info.steps;
   state.layers = info.layers;
@@ -741,7 +841,7 @@ async function loadRun() {
     $("units").addEventListener("change", (event) => {
       state.units[familyOf(state.layer)] = event.target.value;
       applyLayer();
-      if (state.point) showPoint(state.point.lat, state.point.lon > 180 ? state.point.lon - 360 : state.point.lon);
+      if (state.point) renderPoint(state.point);
     });
     $("wind-toggle").addEventListener("change", (event) => setWindEnabled(event.target.checked));
   } else {
@@ -754,6 +854,86 @@ async function loadRun() {
   if (wind.enabled) loadWindField(state.step);
 }
 
+// ---------------------------------------------------------------- localisation
+function applyStaticText() {
+  document.documentElement.lang = I18N.getLocale();
+  document.querySelectorAll("[data-i18n]").forEach((element) => {
+    element.textContent = t(element.dataset.i18n);
+  });
+  document.querySelectorAll("[data-i18n-title]").forEach((element) => {
+    element.title = t(element.dataset.i18nTitle);
+  });
+  document.querySelectorAll("[data-i18n-aria-label]").forEach((element) => {
+    element.setAttribute("aria-label", t(element.dataset.i18nAriaLabel));
+  });
+  document.title = t("page.title");
+  renderLanguageSwitch();
+}
+
+function renderLanguageSwitch() {
+  document.querySelectorAll("#lang-switch button").forEach((button) => {
+    const active = button.dataset.lang === I18N.getLocale();
+    button.classList.toggle("active", active);
+    button.setAttribute("aria-pressed", String(active));
+  });
+}
+
+function renderLocalizedUI() {
+  renderRunInfo();
+
+  if (state.layers.length) {
+    renderLayerButtons();
+    renderUnits();
+  }
+  if (state.runId) {
+    updateLegend().catch((error) => console.error("legend:", error));
+  }
+  if (state.times.length) {
+    updateTimeLabel();
+    renderTicks();
+  }
+  if (MODELS.length) {
+    renderModelOptions();
+    renderJobForm();
+  }
+  if (!$("job-panel").classList.contains("hidden") && job.state === "idle") {
+    fillCycles(true);
+  }
+  if (job.state !== "idle" || !$("job-panel").classList.contains("hidden")) {
+    job.seen = 0;
+    $("job-log").textContent = "";
+    renderJobPanel();
+  }
+  updateChip();
+  if (state.point) {
+    renderPoint(state.point);
+    if (!$("modal").classList.contains("hidden")) showAll();
+  }
+}
+
+function changeLocale(locale) {
+  if (!I18N.LOCALES.includes(locale)) return;
+  I18N.setLocale(locale, { persist: true });
+  try {
+    const params = new URLSearchParams(location.search);
+    if (params.has("lang")) {
+      params.delete("lang");
+      const query = params.toString();
+      history.replaceState(null, "", `${location.pathname}${query ? `?${query}` : ""}${location.hash}`);
+    }
+  } catch (error) {
+    /* the URL override is a convenience; the UI language is already set */
+  }
+  applyStaticText();
+  renderLocalizedUI();
+}
+
+function bindLanguageSwitch() {
+  document.querySelectorAll("#lang-switch button").forEach((button) => {
+    button.addEventListener("click", () => changeLocale(button.dataset.lang));
+  });
+}
+
 $("point-close").addEventListener("click", () => $("point-panel").classList.add("hidden"));
 $("point-all").addEventListener("click", showAll);
 $("modal-close").addEventListener("click", () => $("modal").classList.add("hidden"));
@@ -764,6 +944,10 @@ $("job-close").addEventListener("click", hideJobPanel);
 $("job-model").addEventListener("change", renderJobForm);
 $("job-form").addEventListener("submit", startJob);
 $("job-again").addEventListener("click", resetJob);
+
+I18N.setLocale(I18N.detect());
+applyStaticText();
+bindLanguageSwitch();
 
 detectApi()
   .then(() => Promise.all([
@@ -778,5 +962,7 @@ detectApi()
     else openJobById(wanted);
   })
   .catch((error) => {
-    $("run-info").textContent = "нет данных: " + error.message;
+    state.runError = error.message;
+    state.runLoaded = true;
+    renderRunInfo();
   });

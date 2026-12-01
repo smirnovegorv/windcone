@@ -17,23 +17,27 @@
     <span class="logo">◭</span>
     <div>
       <h1>windcone</h1>
-      <p class="sub" id="run-info">загрузка…</p>
+      <p class="sub" id="run-info" data-i18n="status.loading">загрузка…</p>
     </div>
   </div>
 
-  <button id="job-chip" class="job-chip hidden" title="Открыть окно прогноза">прогноз</button>
+  <button id="job-chip" class="job-chip hidden" title="Открыть окно прогноза" data-i18n-title="controls.openJob">прогноз</button>
 
   <div class="layers" id="layers"></div>
 
   <div class="controls">
-    <label class="switch" title="Анимация ветра поверх слоя">
+    <div class="lang-switch" id="lang-switch" role="group" aria-label="Язык интерфейса" data-i18n-aria-label="controls.language">
+      <button type="button" data-lang="ru" title="Русский" data-i18n-title="controls.ru" aria-pressed="false">RU</button>
+      <button type="button" data-lang="en" title="English" data-i18n-title="controls.en" aria-pressed="false">EN</button>
+    </div>
+    <label class="switch" title="Анимация ветра поверх слоя" data-i18n-title="controls.windTitle">
       <input type="checkbox" id="wind-toggle">
-      <span>ветер</span>
+      <span data-i18n="controls.wind">ветер</span>
     </label>
-    <label class="units-label" title="Единицы измерения">
+    <label class="units-label" title="Единицы измерения" data-i18n-title="controls.unitsTitle">
       <select id="units"></select>
     </label>
-    <button id="refresh" class="ghost" title="Запустить новый прогноз">Обновить прогноз</button>
+    <button id="refresh" class="ghost" title="Запустить новый прогноз" data-i18n-title="controls.refreshTitle" data-i18n="controls.refresh">Обновить прогноз</button>
   </div>
 </header>
 
@@ -42,7 +46,7 @@
     <div class="time-head">
       <span class="time-label" id="time-label">—</span>
       <span class="time-local" id="time-local"></span>
-      <span class="step-hint" id="step-hint">шаг модели 6 ч</span>
+      <span class="step-hint" id="step-hint" data-i18n="time.stepFallback">шаг модели 6 ч</span>
     </div>
     <div class="slider-wrap">
       <input id="time" type="range" min="0" max="0" value="0" step="1">
@@ -53,39 +57,39 @@
     <div class="legend-bar" id="legend-bar"></div>
     <div class="legend-scale"><span id="legend-min"></span><span id="legend-label"></span><span id="legend-max"></span></div>
   </div>
-  <div class="attrib" title="Подложка карты">© OpenStreetMap</div>
+  <div class="attrib" title="Подложка карты" data-i18n-title="map.attribTitle">© OpenStreetMap</div>
 </footer>
 
 <div class="panel popup hidden" id="point-panel">
   <div class="popup-head">
-    <strong id="point-title">Точка</strong>
-    <button id="point-close" class="close">×</button>
+    <strong id="point-title" data-i18n="point.title">Точка</strong>
+    <button id="point-close" class="close" title="Закрыть" data-i18n-title="common.close">×</button>
   </div>
   <div id="point-body"></div>
-  <button id="point-all" class="ghost wide">Все данные</button>
+  <button id="point-all" class="ghost wide" data-i18n="point.all">Все данные</button>
 </div>
 
-<section class="panel job-panel hidden" id="job-panel" aria-label="Обновление прогноза">
+<section class="panel job-panel hidden" id="job-panel" aria-label="Обновление прогноза" data-i18n-aria-label="job.update">
   <div class="popup-head">
-    <strong id="job-title">Новый прогноз</strong>
+    <strong id="job-title" data-i18n="job.new">Новый прогноз</strong>
     <div class="job-actions">
-      <button id="job-min" class="close" title="Свернуть">–</button>
-      <button id="job-close" class="close" title="Закрыть">×</button>
+      <button id="job-min" class="close" title="Свернуть" data-i18n-title="job.minimise">–</button>
+      <button id="job-close" class="close" title="Закрыть" data-i18n-title="common.close">×</button>
     </div>
   </div>
 
   <form id="job-form" class="job-form">
-    <label class="full">Модель
+    <label class="full"><span data-i18n="job.model">Модель</span>
       <select id="job-model"></select>
     </label>
-    <label>Цикл, UTC
+    <label><span data-i18n="job.cycle">Цикл, UTC</span>
       <select id="job-cycle"></select>
     </label>
-    <label>Срок
+    <label><span data-i18n="job.horizon">Срок</span>
       <select id="job-days"></select>
     </label>
     <p class="hint full" id="job-hint"></p>
-    <button type="submit" id="job-start" class="ghost full">Запустить</button>
+    <button type="submit" id="job-start" class="ghost full" data-i18n="job.start">Запустить</button>
   </form>
 
   <div id="job-progress" class="job-progress hidden">
@@ -97,15 +101,15 @@
       <span id="job-percent">0%</span>
     </div>
     <pre class="job-log" id="job-log"></pre>
-    <button type="button" id="job-again" class="ghost wide hidden">Новый прогноз</button>
+    <button type="button" id="job-again" class="ghost wide hidden" data-i18n="job.again">Новый прогноз</button>
   </div>
 </section>
 
 <div class="modal hidden" id="modal">
   <div class="modal-box">
     <div class="popup-head">
-      <strong>Все переменные</strong>
-      <button id="modal-close" class="close">×</button>
+      <strong data-i18n="point.allTitle">Все переменные</strong>
+      <button id="modal-close" class="close" title="Закрыть" data-i18n-title="common.close">×</button>
     </div>
     <div class="modal-body" id="modal-body"></div>
   </div>
@@ -113,6 +117,7 @@
 
 <script src="vendor/maplibre-gl.js"></script>
 <script src="wind.js"></script>
+<script src="i18n.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
