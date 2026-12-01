@@ -117,3 +117,9 @@ def test_wind_layer_needs_both_components():
     assert [layer.layer_id for layer in tiles.available_layers(["t2m", "msl", "u10m"])] == [
         "t2m", "msl",
     ]
+
+
+def test_cloud_alpha_hides_thin_cloud():
+    rgba = tiles._rgba(tiles.LAYERS["tcc"], np.array([[0.2, 0.5, 1.0]], dtype="float32"), "frac")
+    assert int(rgba[0, 0, 3]) == 0
+    assert 0 < int(rgba[0, 1, 3]) < int(rgba[0, 2, 3])

@@ -19,7 +19,7 @@ from scipy.ndimage import map_coordinates
 
 TILE = 256
 # Bump when the rendering changes so cached tiles from older builds are ignored.
-TILE_VERSION = 6
+TILE_VERSION = 7
 RES = 0.25
 LAT_TOP = 90.0
 LON_MIN = 0.0
@@ -51,7 +51,7 @@ LAYERS: dict[str, Layer] = {
     "t2m": Layer("t2m", "t2m", "temp", "c", -40.0, 40.0, "turbo", "Температура"),
     "wind": Layer("wind", "wind", "wind", "ms", 0.0, 25.0, "viridis", "Ветер"),
     "tcc": Layer("tcc", "tcc", "cloud", "frac", 0.0, 1.0, "Greys", "Облачность",
-                 kind="cloud", alpha_max=0.72),
+                 kind="cloud", alpha_max=0.5),
     "tp1h": Layer("tp1h", "tp1h", "precip", "mmh", 0.0, 5.0, "Blues", "Осадки",
                   kind="precip", alpha_max=0.85),
     "msl": Layer("msl", "msl", "pressure", "hpa", 960.0, 1050.0, "coolwarm", "Давление"),
@@ -114,7 +114,8 @@ def _mercator_y(lat: float) -> float:
 
 def _sample(field: np.ndarray, lat_top: float, lat_bottom: float,
             lon_left: float, lon_right: float, size: int = TILE,
-            height: int | None = None, mercator: bool = True) -> np.ndarray:
+            height: int | None = None, mercator: bool = True,
+            order: int = 1) -> np.ndarray:
     """Bilinear sample of the 0.25 deg field for a tile or a texture.
 
     Tiles are drawn in Web Mercator, so the rows are spaced in Mercator northing:
@@ -134,7 +135,7 @@ def _sample(field: np.ndarray, lat_top: float, lat_bottom: float,
         rows = np.linspace((LAT_TOP - lat_top) / RES, (LAT_TOP - lat_bottom) / RES, count)
     cols = np.linspace(0.0, (lon_right - lon_left) / RES, size)
     grid_r, grid_c = np.meshgrid(rows, cols, indexing="ij")
-    return map_coordinates(padded, [grid_r, grid_c], order=1, mode="nearest")
+    return map_coordinates(padded, [grid_r, grid_c], order=order, mode="nearest")
 
 
 WIND_SCALE = 4.0  # encoded = value * WIND_SCALE + 128
@@ -180,7 +181,10 @@ def _rgba(layer: Layer, values: np.ndarray, unit: str) -> np.ndarray:
     rgba = (plt.get_cmap(layer.cmap)(norm) * 255).astype(np.uint8)
 
     if layer.kind == "cloud":
-        rgba[..., 3] = (norm * layer.alpha_max * 255).astype(np.uint8)
+        # Thin cloud should not veil the map: hide the first 30% and ramp the
+        # remaining cover, so only dense cloud is clearly visible.
+        ramp = np.clip((norm - 0.30) / 0.70, 0.0, 1.0)
+        rgba[..., 3] = (ramp ** 1.5 * layer.alpha_max * 255).astype(np.uint8)
         rgba[..., :3] = 255
     elif layer.kind == "precip":
         ramp = np.clip(norm * 3.0, 0.0, 1.0)  # hide the drizzle
@@ -221,7 +225,8 @@ def render_tile(ds: xr.Dataset, layer_id: str, z: int, x: int, y: int,
         image = _labelled_isobars(ds, z, x, y, unit, extremes)
     else:
         values = _convert(_field(ds, layer), layer, unit)
-        values = _sample(values, lat_top, lat_bottom, lon_left, lon_right)
+        order = 3 if layer.kind == "cloud" else 1
+        values = _sample(values, lat_top, lat_bottom, lon_left, lon_right, order=order)
         rgba = _rgba(layer, values, unit)
         image = Image.fromarray(rgba, mode="RGBA")
 

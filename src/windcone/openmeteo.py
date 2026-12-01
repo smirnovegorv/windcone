@@ -185,9 +185,10 @@ def _load_or_fetch(init_time: datetime, steps: int, cache_dir: Path | None,
     return raw
 
 
-def _regrid(field: np.ndarray, rows: np.ndarray, cols: np.ndarray) -> np.ndarray:
+def _regrid(field: np.ndarray, rows: np.ndarray, cols: np.ndarray,
+            order: int = 1) -> np.ndarray:
     padded = np.concatenate([field, field[:, :1]], axis=1)
-    return map_coordinates(padded, [rows, cols], order=1, mode="nearest").astype("float32")
+    return map_coordinates(padded, [rows, cols], order=order, mode="nearest").astype("float32")
 
 
 def fetch_forecast(init_time: datetime, steps: int, max_steps: int,
@@ -237,7 +238,11 @@ def fetch_forecast(init_time: datetime, steps: int, max_steps: int,
             "tp1h": layer[..., 5] / 1000.0,
         }
         for name, field in values.items():
-            fields[name][index] = _regrid(np.asarray(field, dtype="float32"), grid_rows, grid_cols)
+            order = 3 if name == "tcc" else 1
+            grid = _regrid(np.asarray(field, dtype="float32"), grid_rows, grid_cols, order=order)
+            if name == "tcc":
+                grid = np.clip(grid, 0.0, 1.0)
+            fields[name][index] = grid
         report("initial_conditions", 0.80 + 0.05 * (index + 1) / steps)
 
     dataset = xr.Dataset(

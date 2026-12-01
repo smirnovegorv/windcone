@@ -170,7 +170,9 @@ fields from [Open-Meteo](https://open-meteo.com/) and interpolates a 12° grid t
 and is cached per 6-hour cycle. `WINDCONE_OPENMETEO_RES=15` (312 calls) or `20`
 (180 calls) trades detail for fewer calls; the free Open-Meteo API is
 non-commercial and limited to 600 calls per minute, and one requested coordinate
-counts as one call.
+counts as one call. The preview's cloud layer is deliberately smooth: the 12°
+grid is interpolated, thin cloud is faded out and dense cloud remains, so it is
+useful for the interface but not a substitute for Aurora's 0.25° field.
 
 The time slider has one tick per model step. Aurora produces fixed six-hour
 steps, so intermediate hours cannot be requested; the date and UTC hour are

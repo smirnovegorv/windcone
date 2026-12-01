@@ -133,7 +133,7 @@ function fmt(value, digits = 1) {
 }
 
 // ---------------------------------------------------------------- wind particles
-const OPACITY = { t2m: 0.8, wind: 0.82, tcc: 0.9, tp1h: 0.9, msl: 1 };
+const OPACITY = { t2m: 0.8, wind: 0.82, tcc: 0.65, tp1h: 0.9, msl: 1 };
 
 const wind = { enabled: false, particles: null, step: -1 };
 
