@@ -48,21 +48,36 @@ The same window while the forecast runs: stages, progress and the log.
 
 ## Requirements
 
-- an NVIDIA GPU with 16 GB of VRAM. Aurora 1.5 needs about 21 GB of GPU-addressable
-  memory, so a 16 GB card works by paging through host memory (a few minutes per
-  6-hour step), and a 12 GB card either pages heavily or stops with
+- for Aurora: an NVIDIA GPU with 16 GB of VRAM. Aurora 1.5 needs about 21 GB of
+  GPU-addressable memory, so a 16 GB card works by paging through host memory (a
+  few minutes per 6-hour step), and a 12 GB card either pages heavily or stops with
   `CUDA out of memory`; an 8 GB card is below the minimum;
-- at least 32 GB of system RAM for Aurora 1.5, with Docker Desktop's WSL2 VM
+- for Aurora: at least 32 GB of system RAM, with Docker Desktop's WSL2 VM
   given enough of it (Settings → Resources → Memory). Paging happens through
   host memory: on a 16 GB machine the WSL out-of-memory killer stops the app
-  during the run; the server checks these limits before starting a model with
-  weights and returns an error instead of letting the OOM killer restart it;
+  during the run; the server refuses Aurora below 12 GB of container RAM or
+  12 GB of VRAM and returns an error instead of letting the OOM killer restart
+  it;
 - about 25 GB of free disk (the images take about 12 GB unpacked, the weights
   4.8 GB, plus a few runs; the download itself is about 3.7 GB);
-- Linux, or Windows 11 with WSL2 and Docker Desktop;
+- Linux, or Windows 11 with Docker Desktop; the Docker path uses its WSL2
+  backend, while the local virtual-environment path needs a WSL shell;
 - for the local path only: Python 3.11+;
 - for `open-meteo-gfs` only: outbound HTTPS, no GPU and no weights; the coarse
-  grid is cached in the data volume.
+  grid is cached in the data volume. The stock compose file still requests
+  `gpus: all` for Aurora, so on a GPU-less host remove that line.
+
+## Models
+
+| Model | What it is | Needs | Output |
+|---|---|---|---|
+| `persistence` | local Earth2Studio baseline; repeats the initial state | no weights, no GPU | `t2m`, `msl`, `u10m`, `v10m`; clouds/precipitation are not offered |
+| `aurora-1.5-6h` | local Earth2Studio ML forecast, 0.25° | 4.8 GB weights, IFS initial conditions, 16 GB GPU / 32 GB RAM | all five layers, 69 variables |
+| `open-meteo-gfs` | Open-Meteo GFS preview, not an ML model | outbound HTTPS only, no GPU or weights | six surface fields on a smoothed 0.25° grid; all five layers |
+
+All three use six-hour steps; the horizon is capped by `WINDCONE_MAX_DAYS`
+(4 days by default) and by the model itself. The preview reuses the same jobs,
+artifact and tile code as Aurora, so the interface behaves identically.
 
 ## Quick start
 
@@ -79,14 +94,15 @@ PowerShell) instead; it pulls the same images and does not need a WSL shell.
 
 The script pulls the published images (about 3.7 GB), downloads the Aurora
 weights once (4.8 GB), and starts both containers. Open
-<http://localhost:8080>, choose a horizon and press «Обновить»; the first forecast
-takes about 13 minutes on a 16 GB card.
+<http://localhost:8080>, choose a horizon and press «Обновить»; the first Aurora
+forecast takes about 13 minutes on a 16 GB card, while the Open-Meteo preview
+finishes in seconds.
 
 The compose file only pulls two images from GHCR; nothing is built locally:
 
 | Image | Contents |
 |---|---|
-| `ghcr.io/smirnovegorv/windcone-engine` | FastAPI, Earth2Studio, Aurora 1.5 |
+| `ghcr.io/smirnovegorv/windcone-engine` | FastAPI, Earth2Studio, Aurora and the Open-Meteo preview |
 | `ghcr.io/smirnovegorv/windcone-web` | nginx and the static map page |
 
 Tags are `latest`, `sha-<short>` and `vX.Y.Z`; `WINDCONE_TAG=v0.1.0` pins one.
@@ -161,8 +177,8 @@ saved in the browser, and a first visit follows the browser (OS) language.
 «Обновить прогноз» opens a dialog: model, UTC cycle and horizon. The same window
 then shows the job stage by stage — the step being computed and the estimated time
 left — with a log underneath, and can be minimised; the status pill in the header
-brings it back. One forecast occupies the GPU at a time, so a second request waits
-in the queue.
+brings it back. Jobs run one at a time; Aurora owns the GPU, so a second request
+waits in the queue.
 
 The model list also has `open-meteo-gfs`: it downloads the latest GFS surface
 fields from [Open-Meteo](https://open-meteo.com/) and interpolates a 12° grid to
@@ -174,12 +190,18 @@ counts as one call. The preview's cloud layer is deliberately smooth: the 12°
 grid is interpolated, thin cloud is faded out and dense cloud remains, so it is
 useful for the interface but not a substitute for Aurora's 0.25° field.
 
-The time slider has one tick per model step. Aurora produces fixed six-hour
-steps, so intermediate hours cannot be requested; the date and UTC hour are
-shown above the slider.
+The preview needs no weights, so a plain `docker compose pull && docker compose up -d`
+is enough to start the stack without the 4.8 GB weight download; the startup
+scripts run `init` because the stack also contains Aurora. On a GPU-less host,
+also remove the `gpus: all` line from `compose.yaml`.
+
+The time slider has one tick per model step. Aurora and the Open-Meteo preview
+produce fixed six-hour steps, so intermediate hours cannot be requested; the date
+and UTC hour are shown above the slider.
 
 Click anywhere to open the point panel: temperature, wind, pressure, cloud cover
-and precipitation for every step. «Все данные» shows all 90 variables.
+and precipitation for every step. «Все данные» shows every variable in the run —
+about 69 for Aurora, six for the preview.
 
 On the pressure layer, every isobar is labelled, and `L`/`H` mark pressure
 centres: a point qualifies when it is the local minimum/maximum of the mean sea
@@ -208,7 +230,7 @@ the same names work as environment variables for local runs.
 | Variable | Default | Meaning |
 |---|---|---|
 | `WINDCONE_DATA` | `./data` | weights, cache and runs (`/data` in the container) |
-| `WINDCONE_MAX_DAYS` | `4` | longest forecast; each extra day holds more of the run in RAM |
+| `WINDCONE_MAX_DAYS` | `4` | longest forecast; for Aurora each extra day holds more of the run in RAM |
 | `WINDCONE_KEEP_RUNS` | `3` | finished runs kept on disk, `0` keeps all |
 | `WINDCONE_TAG` | `latest` | published image tag the compose file pulls |
 | `WINDCONE_REGISTRY` | `ghcr.io/smirnovegorv` | image namespace; point it at a fork's packages |
@@ -228,9 +250,10 @@ export WINDCONE_IFS_MIRROR=azure
 
 | Command | What it does |
 |---|---|
-| `windcone models` | engines, their step, their horizon and whether weights are present |
+| `windcone models` | models, their step, horizon and whether weights are present |
 | `windcone init --model ...` | download and verify weights |
 | `windcone run --model ... --days N --source ifs` | run one forecast into `data/runs/` |
+| `windcone run --model open-meteo-gfs --days N` | fetch the latest GFS preview from Open-Meteo |
 | `windcone serve` | HTTP API and, locally, the web page |
 | `windcone runs` | list stored runs |
 
@@ -242,7 +265,7 @@ export WINDCONE_IFS_MIRROR=azure
 | Endpoint | Purpose |
 |---|---|
 | `GET /health` | status and GPU |
-| `GET /v1/models` | engines, limits and whether weights are present |
+| `GET /v1/models` | models, limits, source and whether weights are present |
 | `POST /v1/jobs` | `{model_id, days, source, init_time}` → job; one forecast runs at a time |
 | `GET /v1/jobs/{id}` | state, stage, progress, log |
 | `GET /v1/runs` | stored runs |
@@ -260,21 +283,23 @@ export WINDCONE_IFS_MIRROR=azure
 |---|---|
 | `./scripts/docker-up.sh` (pull ~3.7 GB + 4.8 GB of weights) | 5–15 min, network-bound |
 | weight download inside it (4.8 GB) | 3–10 min |
-| `windcone run --days 1 --source ifs` | ~13 min on a 16 GB card |
+| `windcone run --model aurora-1.5-6h --days 1 --source ifs` | ~13 min on a 16 GB card |
+| `windcone run --model open-meteo-gfs --days 1` (first cycle) | a few seconds plus 480 API calls |
+| the same preview run from the cycle cache | ~3 s |
 
 ## What to check
 
 | Step | Expected |
 |---|---|
-| `./scripts/check.sh` | `28 passed`, then `проверка пройдена` |
-| `windcone models` | two engines, one needs `init` |
+| `./scripts/check.sh` | `35 passed`, then `проверка пройдена` |
+| `windcone models` | three models; only Aurora needs `init` |
 | `windcone run --model persistence --days 1` | a `.nc` file with 4 steps |
 | `windcone run --model open-meteo-gfs --days 1` | a `.nc` file with 4 steps of real GFS fields |
 | `curl localhost:8000/health` | `{"status":"ok","gpu":{...}}` |
 | `curl localhost:8000/v1/runs` | a list with your run |
 | `.../v1/runs/<id>/point?lat=59.85&lon=30.14` | nearest grid point and a series |
 | `.../v1/runs/<id>/tiles/t2m/0/2/2/1.png` | a PNG tile |
-| browser | map, five layers, labelled pressure, wind toggle, slider, point panel |
+| browser | map; five layers for Aurora/open-meteo, three for persistence; labelled pressure, wind toggle, slider, point panel |
 | RU/EN switch | labels change, and a reload keeps the chosen language |
 | «Обновить прогноз» | dialog with model, cycle, horizon, progress and log |
 
@@ -283,14 +308,14 @@ export WINDCONE_IFS_MIRROR=azure
 | Symptom | Cause | Fix |
 |---|---|---|
 | `ModelNotReady` | weights are not downloaded | `windcone init --model aurora-1.5-6h` |
-| `CUDA out of memory` | Aurora 1.5 needs ~21 GB of GPU-addressable memory | a 16 GB card, or `--model persistence` |
+| `CUDA out of memory` | Aurora 1.5 needs ~21 GB of GPU-addressable memory | a 16 GB card, or run `open-meteo-gfs`/`persistence` |
 | `SourceNotReady` | source not wired or cycle unpublished | `--source ifs`, or wait for the next cycle |
 | `503` from ECMWF | mirror overloaded | `export WINDCONE_IFS_MIRROR=azure` |
 | Open-Meteo `429` | free API limit: 600 weighted calls/minute, one coordinate is one call | wait a minute; the grid is cached per cycle, or use `WINDCONE_OPENMETEO_RES=15`/`20` |
 | Map is grey or empty | WebGL disabled in the browser | enable hardware acceleration |
-| Map is one colour | `persistence` or `synthetic` gives a constant field | run Aurora on IFS |
+| Map is one colour | `persistence` or `synthetic` gives a constant field | run Aurora on IFS or choose `open-meteo-gfs` |
 | `docker compose` sees no GPU | Docker Desktop or the container toolkit is missing | check `nvidia-smi` inside the container |
-| Server restarts during a forecast | Docker/WSL ran out of memory: the app was OOM-killed (`exit 137`) and `restart: unless-stopped` started it again | `docker inspect windcone-app-1 --format "{{.RestartCount}}"`, `wsl -d docker-desktop -- dmesg`, then give Docker Desktop more memory/RAM or run `persistence` |
+| Server restarts during a forecast | Docker/WSL ran out of memory: the app was OOM-killed (`exit 137`) and `restart: unless-stopped` started it again | `docker inspect windcone-app-1 --format "{{.RestartCount}}"`, `wsl -d docker-desktop -- dmesg`, then give Docker Desktop more memory/RAM or run `open-meteo-gfs`/`persistence` |
 | Tests fail on import | environment not activated | `source .venv/bin/activate` |
 
 ## Publishing images
