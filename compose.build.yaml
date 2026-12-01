@@ -1,0 +1,22 @@
+# Local-build overlay: build the images from this checkout instead of pulling
+# them from GHCR.
+#
+#   docker compose -f compose.yaml -f compose.build.yaml build
+#   docker compose -f compose.yaml -f compose.build.yaml up -d
+#
+# scripts/docker-up.sh --build does the same after building windcone-base:local.
+services:
+  app:
+    image: windcone-engine:local
+    build:
+      context: .
+      dockerfile: Dockerfile.engine
+      args:
+        BASE: windcone-base:local
+        EXTRAS: aurora,data
+
+  web:
+    image: windcone-web:local
+    build:
+      context: .
+      dockerfile: Dockerfile.web

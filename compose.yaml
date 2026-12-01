@@ -1,12 +1,6 @@
 services:
   app:
-    build:
-      context: .
-      dockerfile: Dockerfile.engine
-      args:
-        BASE: windcone-base:local
-        EXTRAS: aurora,data
-    image: windcone-engine:local
+    image: "${WINDCONE_REGISTRY:-ghcr.io/smirnovegorv}/windcone-engine:${WINDCONE_TAG:-latest}"
     gpus: all
     restart: unless-stopped
     environment:
@@ -26,10 +20,7 @@ services:
       retries: 3
 
   web:
-    build:
-      context: .
-      dockerfile: Dockerfile.web
-    image: windcone-web:local
+    image: "${WINDCONE_REGISTRY:-ghcr.io/smirnovegorv}/windcone-web:${WINDCONE_TAG:-latest}"
     restart: unless-stopped
     ports:
       - "8080:80"

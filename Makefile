@@ -1,5 +1,5 @@
 # Optional shortcuts for those who have make; scripts/ is the real entry point.
-.PHONY: install test run serve docker docker-down clean
+.PHONY: install test run serve docker docker-build docker-down clean
 
 install:
 	./scripts/setup.sh
@@ -15,6 +15,9 @@ serve:
 
 docker:
 	./scripts/docker-up.sh
+
+docker-build:
+	./scripts/docker-up.sh --build
 
 docker-down:
 	docker compose down

@@ -27,6 +27,19 @@ can report. The API turns the callbacks into `step`/`steps`, measures the averag
 step time and exposes `eta_seconds` with the moment it was computed; the dialog
 counts the estimate down between polls and fills the bar inside the current step.
 
+## Images
+
+`compose.yaml` pulls two published images — `windcone-engine` (FastAPI,
+Earth2Studio, Aurora) and `windcone-web` (nginx and the page) — so a fresh
+checkout builds nothing. `compose.build.yaml` is the local-build overlay:
+`scripts/docker-up.sh --build` builds `windcone-base` (Python + PyTorch) first
+and passes it as the `BASE` build arg.
+
+`.github/workflows/images.yml` publishes all three to GHCR. The base is tagged
+by a hash of `Dockerfile.base` and rebuilt only when that file changes, so engine
+builds usually pay only for their own layers. Model weights are not part of any
+image: `windcone init` downloads them into the data volume.
+
 ## Engines
 
 An engine is an Earth2Studio prognostic model. Adding one is a single entry in

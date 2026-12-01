@@ -48,7 +48,8 @@ The same window while the forecast runs: stages, progress and the log.
   memory, so a 16 GB card works by paging through host memory (a few minutes per
   6-hour step), and a 12 GB card either pages heavily or stops with
   `CUDA out of memory`;
-- about 25 GB of free disk (images, 4.8 GB of weights, a few runs);
+- about 25 GB of free disk (the images take about 12 GB unpacked, the weights
+  4.8 GB, plus a few runs; the download itself is about 3.7 GB);
 - Linux, or Windows 11 with WSL2 and Docker Desktop;
 - for the local path only: Python 3.11+.
 
@@ -62,10 +63,26 @@ cd windcone
 ./scripts/docker-up.sh
 ```
 
-The script builds the base image (Python + PyTorch), builds the engine and web
-images, downloads the Aurora weights once, and starts both containers. Open
+The script pulls the published images (about 3.7 GB), downloads the Aurora
+weights once (4.8 GB), and starts both containers. Open
 <http://localhost:8080>, choose a horizon and press «Обновить»; the first forecast
 takes about 13 minutes on a 16 GB card.
+
+The compose file uses two images from GHCR:
+
+| Image | Contents |
+|---|---|
+| `ghcr.io/smirnovegorv/windcone-engine` | FastAPI, Earth2Studio, Aurora 1.5 |
+| `ghcr.io/smirnovegorv/windcone-web` | nginx and the static map page |
+
+Tags are `latest`, `sha-<short>` and `vX.Y.Z`; `WINDCONE_TAG=v0.1.0` pins one.
+To build everything from source instead (about 15 minutes):
+
+```bash
+./scripts/docker-up.sh --build
+```
+
+The base image is built once and reused by later rebuilds.
 
 ### Local virtual environment
 
@@ -159,6 +176,8 @@ the same names work as environment variables for local runs.
 | `WINDCONE_DATA` | `./data` | weights, cache and runs (`/data` in the container) |
 | `WINDCONE_MAX_DAYS` | `4` | longest forecast; each extra day holds more of the run in RAM |
 | `WINDCONE_KEEP_RUNS` | `3` | finished runs kept on disk, `0` keeps all |
+| `WINDCONE_TAG` | `latest` | published image tag the compose file pulls |
+| `WINDCONE_REGISTRY` | `ghcr.io/smirnovegorv` | image namespace; point it at a fork's packages |
 | `WINDCONE_DEVICE` | `cuda` | `cuda` or `cpu` |
 | `WINDCONE_IFS_MIRROR` | `google` | `google`, `aws`, `azure` or `ecmwf`; AWS rate-limits bulk prefixes |
 | `WINDCONE_IFS_RETRIES` | `5` | retries per mirror request |
@@ -204,8 +223,9 @@ export WINDCONE_IFS_MIRROR=azure
 
 | Step | Time |
 |---|---|
-| `./scripts/docker-up.sh` (images, ~16 GB to pull and build) | 10–20 min |
-| weight download inside it (4.8 GB) | 3–10 min |
+| `./scripts/docker-up.sh` (pull ~3.7 GB + 4.8 GB of weights) | 5–15 min, network-bound |
+| `./scripts/docker-up.sh --build` (images from source) | 15–20 min |
+| weight download inside either (4.8 GB) | 3–10 min |
 | `windcone run --days 1 --source ifs` | ~13 min on a 16 GB card |
 
 ## What to check
@@ -234,6 +254,21 @@ export WINDCONE_IFS_MIRROR=azure
 | Map is one colour | `persistence` or `synthetic` gives a constant field | run Aurora on IFS |
 | `docker compose` sees no GPU | Docker Desktop or the container toolkit is missing | check `nvidia-smi` inside the container |
 | Tests fail on import | environment not activated | `source .venv/bin/activate` |
+
+## Publishing images
+
+The images are built by `.github/workflows/images.yml` on every push to `main`
+and every `v*` tag; pull requests build engine and web against the published
+base without pushing. The base image is tagged with a hash of `Dockerfile.base`,
+so it is rebuilt only when that file changes; `workflow_dispatch` has a
+`rebuild_base` switch for the rest.
+
+GHCR packages start private even when the repository is public. After the first
+run, set each package to Public in its package settings, otherwise anonymous
+`docker compose pull` fails; making a package public cannot be undone.
+
+To publish from a workstation instead: `./scripts/publish.sh v0.1.0` after
+`docker login ghcr.io` with a token that has `write:packages`.
 
 ## Notes
 

@@ -6,11 +6,14 @@ ARG BASE=windcone-base:local
 FROM ${BASE}
 
 ARG EXTRAS=aurora,data
+# Pinned so a published image can be rebuilt with the same libraries. Bump it
+# together with TORCH_VERSION in Dockerfile.base.
+ARG EARTH2STUDIO_VERSION=1.0.0
 
 WORKDIR /app
 # Heavy dependencies first: this layer survives source changes and rebuilds fast.
 COPY pyproject.toml README.md ./
-RUN pip install "earth2studio[${EXTRAS}]"
+RUN pip install "earth2studio[${EXTRAS}]==${EARTH2STUDIO_VERSION}"
 
 COPY src ./src
 RUN pip install .
