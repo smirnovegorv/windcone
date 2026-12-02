@@ -26,7 +26,7 @@ from .runner import JobSpec, day_limit, run_forecast
 settings = Settings.from_env()
 settings.ensure_dirs()
 
-app = FastAPI(title="windcone", version="0.1.0", description="Self-hosted weather forecasts")
+app = FastAPI(title="windcone", version="0.3.0", description="Self-hosted weather forecasts")
 
 JOBS: dict[str, dict[str, Any]] = {}
 _LOCK = threading.Lock()         # guards JOBS

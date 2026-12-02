@@ -9,4 +9,4 @@ import os
 os.environ.setdefault("EARTH2STUDIO_DISABLE_RMM", "1")
 os.environ.setdefault("EARTH2STUDIO_ARRAY_BACKEND", "torch")
 
-__version__ = "0.1.0"
+__version__ = "0.3.0"

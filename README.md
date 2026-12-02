@@ -92,7 +92,7 @@ preview finishes in seconds.
 | `ghcr.io/smirnovegorv/windcone-engine` | FastAPI, Earth2Studio, Aurora and the Open-Meteo preview |
 | `ghcr.io/smirnovegorv/windcone-web` | nginx and the static map page |
 
-Tags are `latest`, `sha-<short>` and `vX.Y.Z`; `WINDCONE_TAG=v0.1.0` pins one.
+Tags are `latest`, `sha-<short>` and `vX.Y.Z`; `WINDCONE_TAG=v0.3.0` pins one.
 
 ### Local virtual environment
 
@@ -322,7 +322,7 @@ Packages linked to a public repository are often readable anonymously already;
 `docker buildx imagetools inspect ghcr.io/smirnovegorv/windcone-engine:latest`
 tells you which case you are in.
 
-To publish from a workstation instead: `./scripts/publish.sh v0.1.0` after
+To publish from a workstation instead: `./scripts/publish.sh v0.3.0` after
 `docker login ghcr.io` with a token that has `write:packages`.
 
 ## Building images locally

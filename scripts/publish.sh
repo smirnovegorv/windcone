@@ -6,7 +6,7 @@
 #   ./scripts/publish.sh [tag]
 #
 # The tag defaults to `git describe --tags --always --dirty`. `latest` is moved
-# with every publish; pass a tag such as v0.1.0 to keep releases addressable.
+# with every publish; pass a tag such as v0.3.0 to keep releases addressable.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
