@@ -5,47 +5,31 @@
 Self-hosted global AI weather forecasts on your own GPU. One compose file, one
 button, real ECMWF initial conditions.
 
-## Screenshots
+Once a forecast is ready, the web page looks like this. You can switch between
+data layers (temperature, wind, cloud cover, precipitation, pressure), choose the
+forecast time (the available steps depend on the model), and click anywhere on the
+map to open the forecast for that location. The example below shows London with the
+temperature layer and wind particles enabled:
 
-Real output from a run initialised with ECMWF IFS data (2 December 2026, 00 UTC),
-on the muted OpenStreetMap basemap.
+![Temperature layer and wind particles with the point forecast for London](docs/screenshots/cover_screenshot.png)
 
-![Temperature layer](docs/screenshots/01-temperature.jpg)
+More screenshots are available at the bottom of this README.
 
-Temperature over Europe: mild Atlantic air in the west, frost over Scandinavia and
-Siberia. Five layers, switchable units, a point panel on click.
-
-![Wind particles](docs/screenshots/02-wind-particles.jpg)
-
-«ветер» adds particles that follow the real u/v field.
-
-![Pressure layer](docs/screenshots/03-pressure.jpg)
-
-«Давление» draws labelled isobars and marks cyclone centres with `L`.
-
-![Refresh dialog](docs/screenshots/04-refresh.jpg)
-
-«Обновить прогноз»: model, UTC cycle and horizon.
-
-![Downloading the initial conditions](docs/screenshots/05-download.jpg)
-
-The IFS download is counted file by file — 164 GRIB files, ~75 MB — instead of
-sitting on an indeterminate bar.
-
-![Running forecast](docs/screenshots/06-progress.jpg)
-
-The same window while the forecast runs: stage, step, remaining time and the log.
+Windcone is built on NVIDIA Earth2Studio and uses its weather models. Tested with
+Microsoft Aurora 1.5.
 
 ## What you get
 
+By running a single command (see Quickstart section below) you get:
+
 - a global 0.25° forecast from Microsoft Aurora 1.5, initialised with ECMWF IFS
-  open data — no API key, no account;
+  open data — no API key or account required; the forecast runs on your GPU;
 - an Open-Meteo GFS preview (`open-meteo-gfs`) that needs no GPU and shows real
-  global fields, for working on the map;
-- five layers: temperature, wind, clouds, precipitation, pressure;
+  global fields from web data (use it for map previews);
+- five layers: temperature, wind, cloud cover, precipitation, pressure;
 - labelled isobars and `L`/`H` markers at pressure centres;
 - animated wind particles driven by the forecast field;
-- a point panel: click anywhere, see every variable for every step;
+- a point panel: click anywhere to see every variable for every step;
 - an update dialog with model, cycle, horizon, progress and a live log;
 - an RU/EN interface switch that remembers the choice and follows the browser
   language on the first visit;
@@ -76,8 +60,8 @@ The same window while the forecast runs: stage, step, remaining time and the log
 
 | Model | What it is | Needs | Output |
 |---|---|---|---|
-| `persistence` | local Earth2Studio baseline; repeats the initial state | no weights, no GPU | `t2m`, `msl`, `u10m`, `v10m`; clouds/precipitation are not offered |
-| `aurora-1.5-6h` | local Earth2Studio ML forecast, 0.25° | 4.8 GB weights, IFS initial conditions, 16 GB GPU / 32 GB RAM | all five layers, 69 variables |
+| `persistence` | local Earth2Studio baseline; repeats the initial state | no weights, no GPU | `t2m`, `msl`, `u10m`, `v10m`; cloud cover and precipitation are not offered |
+| `aurora-1.5-6h` | local Earth2Studio ML forecast, 0.25° | 4.8 GB weights, IFS initial conditions, 16 GB GPU / 32 GB RAM | all five layers, 90 variables |
 | `open-meteo-gfs` | Open-Meteo GFS preview, not an ML model | outbound HTTPS only, no GPU or weights | six surface fields on a smoothed 0.25° grid; all five layers |
 
 All three use six-hour steps; the horizon is capped by `WINDCONE_MAX_DAYS`
@@ -99,11 +83,9 @@ PowerShell) instead; it pulls the same images and does not need a WSL shell.
 
 The script pulls the published images (about 3.7 GB), downloads the Aurora
 weights once (4.8 GB), and starts both containers. Open
-<http://localhost:8080>, choose a horizon and press «Обновить»; the first Aurora
-forecast takes about 13 minutes on a 16 GB card, while the Open-Meteo preview
-finishes in seconds.
-
-The compose file only pulls two images from GHCR; nothing is built locally:
+<http://localhost:8080>, choose a horizon and press **Update forecast**. The first
+Aurora forecast takes about 13 minutes on a 16 GB card, while the Open-Meteo
+preview finishes in seconds.
 
 | Image | Contents |
 |---|---|
@@ -143,7 +125,7 @@ cd windcone
 scripts\docker-up.bat
 ```
 
-From PowerShell start it with `.\scripts\docker-up.bat`. `scripts\docker-down.bat`
+From PowerShell, start it with `.\scripts\docker-up.bat`. `scripts\docker-down.bat`
 stops the stack; `scripts\docker-up.bat --build` builds the images from the
 checkout instead of pulling them.
 
@@ -171,25 +153,25 @@ Native Windows Python is not supported: Earth2Studio and Aurora target Linux.
 
 ## Using the map
 
-Layers: temperature (`t2m`), wind (`u10m`/`v10m`), clouds (`tcc`), precipitation
-(`tp1h`), pressure (`msl`). Units switch in the header: °C/°F, м/с, км/ч,
-миль/ч, узлы, мм/ч, дюйм/ч, гПа, мм рт. ст., дюйм рт. ст.
+Layers: temperature (`t2m`), wind (`u10m`/`v10m`), cloud cover (`tcc`),
+precipitation (`tp1h`), pressure (`msl`). Units switch in the header: °C/°F, m/s,
+km/h, mph, knots, mm/h, in/h, hPa, mmHg, inHg.
 
 The RU/EN switch in the header changes the interface language; the choice is
 saved in the browser, and a first visit follows the browser (OS) language.
 `?lang=en` or `?lang=ru` opens a link in that language.
 
-«Обновить прогноз» opens a dialog: model, UTC cycle and horizon. The same window
+**Update forecast** opens a dialog: model, UTC cycle and horizon. The same window
 then shows the job stage by stage — the step being computed and the estimated time
-left — with a log underneath, and can be minimised; the status pill in the header
+left — with a log underneath. It can be minimised; the status pill in the header
 brings it back. Jobs run one at a time; Aurora owns the GPU, so a second request
 waits in the queue.
 
 The model list also has `open-meteo-gfs`: it downloads the latest GFS surface
 fields from [Open-Meteo](https://open-meteo.com/) and interpolates a 12° grid to
 0.25°. It is for map/UI work, not a forecast model; one fetch uses 480 API calls
-and is cached per 6-hour cycle. `WINDCONE_OPENMETEO_RES=15` (312 calls) or `20`
-(180 calls) trades detail for fewer calls; the free Open-Meteo API is
+and is cached per 6-hour cycle. Setting `WINDCONE_OPENMETEO_RES=15` (312 calls) or
+`20` (180 calls) reduces detail and uses fewer calls; the free Open-Meteo API is
 non-commercial and limited to 600 calls per minute, and one requested coordinate
 counts as one call. The preview's cloud layer is deliberately smooth: the 12°
 grid is interpolated, thin cloud is faded out and dense cloud remains, so it is
@@ -205,8 +187,8 @@ produce fixed six-hour steps, so intermediate hours cannot be requested; the dat
 and UTC hour are shown above the slider.
 
 Click anywhere to open the point panel: temperature, wind, pressure, cloud cover
-and precipitation for every step. «Все данные» shows every variable in the run —
-about 69 for Aurora, six for the preview.
+and precipitation for every step. **All data** shows every variable in the run —
+about 90 for Aurora, six for the preview.
 
 On the pressure layer, every isobar is labelled, and `L`/`H` mark pressure
 centres: a point qualifies when it is the local minimum/maximum of the mean sea
@@ -220,10 +202,10 @@ The URL carries the view, so a link can point at a specific picture:
 ?layer=msl&step=2&lat=59&lon=-25&zoom=4&wind=1
 ```
 
-`?job=1` opens the forecast dialog on load, `?job=<id>` opens a finished job's log.
+`?job=1` opens the forecast dialog on load; `?job=<id>` opens a finished job's log.
 
 Tiles are 256×256 PNGs rendered per zoom level from the 0.25° field and cached on
-disk; zooming does not stretch one big image. The «ветер» toggle overlays a
+disk; zooming does not stretch one big image. The **wind** toggle overlays a
 canvas with a few thousand particles that move through the u/v field and leave a
 fading trail.
 
@@ -297,7 +279,7 @@ export WINDCONE_IFS_MIRROR=azure
 
 | Step | Expected |
 |---|---|
-| `./scripts/check.sh` | `41 passed`, then `проверка пройдена` |
+| `./scripts/check.sh` | `41 passed` |
 | `windcone models` | three models; only Aurora needs `init` |
 | `windcone run --model persistence --days 1` | a `.nc` file with 4 steps |
 | `windcone run --model open-meteo-gfs --days 1` | a `.nc` file with 4 steps of real GFS fields |
@@ -305,10 +287,10 @@ export WINDCONE_IFS_MIRROR=azure
 | `curl localhost:8000/v1/runs` | a list with your run |
 | `.../v1/runs/<id>/point?lat=59.85&lon=30.14` | nearest grid point and a series |
 | `.../v1/runs/<id>/tiles/t2m/0/2/2/1.png` | a PNG tile |
-| browser | map; five layers for Aurora/open-meteo, three for persistence; labelled pressure, wind toggle, slider, point panel |
+| browser | map; five layers for Aurora/open-meteo-gfs, three for persistence; labelled pressure, wind toggle, slider, point panel |
 | RU/EN switch | labels change, and a reload keeps the chosen language |
-| «Обновить прогноз» | dialog with model, cycle, horizon, progress and log |
-| the dialog while it downloads | `скачиваю IFS: 164 файлов`, then `N из 164 файлов · X МБ`, bar moving |
+| **Update forecast** | dialog with model, cycle, horizon, progress and log |
+| the dialog while it downloads | `downloading IFS: 164 files`, then `N of 164 files · X MB`, with the progress bar moving |
 | `docker compose logs app` during a download | one line per stage; no half-written tqdm bars |
 
 ## Troubleshooting
@@ -316,7 +298,7 @@ export WINDCONE_IFS_MIRROR=azure
 | Symptom | Cause | Fix |
 |---|---|---|
 | `ModelNotReady` | weights are not downloaded | `windcone init --model aurora-1.5-6h` |
-| `CUDA out of memory` | Aurora 1.5 needs ~21 GB of GPU-addressable memory | a 16 GB card, or run `open-meteo-gfs`/`persistence` |
+| `CUDA out of memory` | Aurora 1.5 needs ~21 GB of GPU-addressable memory | use a 16 GB card, or run `open-meteo-gfs`/`persistence` |
 | `SourceNotReady` | source not wired or cycle unpublished | `--source ifs`, or wait for the next cycle |
 | `503` from ECMWF | mirror overloaded | `export WINDCONE_IFS_MIRROR=azure` |
 | Open-Meteo `429` | free API limit: 600 weighted calls/minute, one coordinate is one call | wait a minute; the grid is cached per cycle, or use `WINDCONE_OPENMETEO_RES=15`/`20` |
@@ -367,9 +349,9 @@ the change we made:
 
 | Who | What we show |
 |---|---|
-| ECMWF IFS open data | «данные: ECMWF IFS, © ECMWF, CC BY 4.0 · изменено моделью aurora-1.5-6h», with links to ECMWF and the licence |
-| Open-Meteo (`open-meteo-gfs`) | «погодные данные Open-Meteo.com, CC BY 4.0 · интерполировано на 0,25°» |
-| Basemap | «© OpenStreetMap contributors», linked to openstreetmap.org/copyright |
+| ECMWF IFS open data | `data: ECMWF IFS, © ECMWF, CC BY 4.0 · modified by aurora-1.5-6h`, with links to ECMWF and the licence |
+| Open-Meteo (`open-meteo-gfs`) | `weather data by Open-Meteo.com, CC BY 4.0 · interpolated to 0.25°` |
+| Basemap | `© OpenStreetMap contributors`, linked to openstreetmap.org/copyright |
 
 The credit sits in the footer of the map, next to the data it describes, and it
 follows the run on screen: pick an Aurora run and it credits ECMWF, pick the
@@ -391,6 +373,41 @@ Sea-ice concentration (`sic`) is not part of ECMWF open data; it is filled with
 zeros and recorded in `meta.json` as `"substituted": "sic"`.
 
 Windcone does not replace official forecasts: it is a global AI forecast running
-on a consumer GPU.
+on a consumer GPU for testing and experimental purposes. The Windcone author is
+not responsible for any damage caused by following forecasts obtained through the
+Windcone app. Use it at your own risk and consult your local official forecasting
+services for weather information for any activity where incorrect weather
+information could put you at risk.
 
 How the pieces fit together: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+## More screenshots
+
+Some more views below:
+
+![Temperature layer and point forecast](docs/screenshots/01-temperature.jpg)
+
+Temperature over Europe: mild Atlantic air in the west, frost over Scandinavia and
+Siberia. Five layers and switchable units; the point forecast opens on click for
+every model step.
+
+![Wind particles](docs/screenshots/02-wind-particles.jpg)
+
+Wind adds particles that follow the real u/v field.
+
+![Pressure layer](docs/screenshots/03-pressure.jpg)
+
+Pressure draws labelled isobars and marks cyclone centres with `L`.
+
+![Update forecast dialog](docs/screenshots/04-refresh.jpg)
+
+The update dialog: model, UTC cycle and horizon.
+
+![Downloading the initial conditions](docs/screenshots/05-download.jpg)
+
+The IFS download is counted file by file — 164 GRIB files, ~75 MB — instead of
+sitting on an indeterminate bar.
+
+![Running forecast](docs/screenshots/06-progress.jpg)
+
+The same window while the forecast runs: stage, step, remaining time and the log.
