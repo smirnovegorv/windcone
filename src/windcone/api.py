@@ -17,7 +17,7 @@ from fastapi import FastAPI, HTTPException, Response
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
-from . import store
+from . import ic, store
 from . import tiles as tile_render
 from .config import Settings
 from .models import REGISTRY, ModelNotReady, capacity_error
@@ -38,7 +38,7 @@ STAGE_TEXT = {
     "queued": "в очереди",
     "loading_model": "загружаю модель",
     "initial_conditions": "получаю начальные условия",
-    "downloading_ifs": "скачиваю IFS",
+    "downloading": "скачиваю данные",
     "rolling_out": "считаю прогноз",
     "writing": "записываю результат",
     "done": "готово",
@@ -69,9 +69,15 @@ def _log(job_id: str, text: str, level: str = "info") -> None:
 
 def _worker(job_id: str, spec: JobSpec) -> None:
     rollout_start: float | None = None
+    download_start: float | None = None
+    download_total: dict[str, Any] = {"files": 0, "megabytes": 0.0}
+    download_logged = False
+    stage_text = dict(STAGE_TEXT)
+    if spec.source in ic.SOURCES:
+        stage_text["downloading"] = f"скачиваю {ic.SOURCES[spec.source]}"
 
     def progress(stage: str, fraction: float, **detail: Any) -> None:
-        nonlocal rollout_start
+        nonlocal rollout_start, download_start, download_logged
         now = time.monotonic()
         with _LOCK:
             previous = JOBS[job_id].get("stage")
@@ -88,21 +94,39 @@ def _worker(job_id: str, spec: JobSpec) -> None:
                     step=step,
                     steps=steps,
                     step_seconds=round(per_step, 1),
+                    step_share=detail.get("step_share"),
                     eta_seconds=int(round((steps - step) * per_step)),
                     eta_set_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
                 )
             else:
                 rollout_start = now
+        elif stage == ic.DOWNLOAD_STAGE:
+            fields.update(files=detail.get("files"), files_total=detail.get("files_total"),
+                          megabytes=detail.get("megabytes"), mb_per_s=detail.get("mb_per_s"))
+            download_total.update(files=detail.get("files") or 0,
+                                  megabytes=detail.get("megabytes") or 0.0)
+            if download_start is None:
+                download_start = now
+                _log(job_id, f"{stage_text[stage]}: {detail.get('files_total', 0)} файлов")
         _update(job_id, **fields)
+
+        # The download reports a fraction of the whole bar, so its closing line is
+        # written when the stage changes, not when the fraction reaches 1.
+        if (previous == ic.DOWNLOAD_STAGE and stage != ic.DOWNLOAD_STAGE
+                and not download_logged and download_start is not None):
+            download_logged = True
+            spent = max(0, int(round(now - download_start)))
+            _log(job_id, f"скачано {download_total['files']} файлов · "
+                         f"{download_total['megabytes']:g} МБ за {spent} с")
 
         if stage == "rolling_out":
             if step and steps and per_step is not None:
                 spent = f"{per_step:.0f}" if per_step >= 1 else "<1"
                 _log(job_id, f"шаг {step} из {steps} · {spent} с")
             else:
-                _log(job_id, STAGE_TEXT[stage])
-        elif stage != previous:
-            _log(job_id, STAGE_TEXT.get(stage, stage))
+                _log(job_id, stage_text[stage])
+        elif stage != previous and stage != ic.DOWNLOAD_STAGE:
+            _log(job_id, stage_text.get(stage, stage))
 
     _log(job_id, f"{spec.model_id}, {spec.days} сут, {spec.source}, "
                  f"цикл {spec.init_time:%Y-%m-%d %H:%M} UTC")

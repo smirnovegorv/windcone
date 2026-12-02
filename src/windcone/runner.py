@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Callable
+from typing import Any, Callable
 
 import numpy as np
 import xarray as xr
@@ -15,6 +15,12 @@ from .config import Settings
 from .models import ModelSpec, capacity_error, get_spec, load_model
 
 Progress = Callable[..., None]
+
+# Stage boundaries of the progress bar. The IFS download and one rollout step both
+# take on the order of a minute on the reference card, so each counts as one unit;
+# the prelude loads the weights and the tail writes the artifact.
+PRELUDE = 0.05
+TAIL = 0.02
 
 
 @dataclass(frozen=True)
@@ -86,6 +92,12 @@ def run_forecast(spec: JobSpec, settings: Settings, progress: Progress | None = 
     steps = max(1, spec.days * 24 // model_spec.step_hours)
     substituted = ""
 
+    # The bar mixes stages by expected wall time; only the GPU path has a download.
+    downloading = spec.source in ("ifs", "gfs")
+    unit = (1.0 - PRELUDE - TAIL) / (steps + (1 if downloading else 0))
+    ic_end = PRELUDE + (unit if downloading else 0.0)
+    rollout_end = 1.0 - TAIL
+
     if model_spec.provider == "open-meteo":
         actual_init = spec.init_time
         report("initial_conditions", 0.10)
@@ -94,24 +106,28 @@ def run_forecast(spec: JobSpec, settings: Settings, progress: Progress | None = 
             cache_dir=settings.cache_dir, progress=report,
         )
     else:
-        report("loading_model", 0.02)
+        report("loading_model", 0.01)
         model = load_model(spec.model_id, str(settings.weights_dir), settings.device)
 
-        report("initial_conditions", 0.10)
-        x = ic.build(model, spec.source, spec.init_time, settings, progress=report)
+        def ic_progress(stage: str, fraction: float, **extra: Any) -> None:
+            report(stage, PRELUDE + (ic_end - PRELUDE) * fraction, **extra)
+
+        report("initial_conditions", PRELUDE)
+        x = ic.build(model, spec.source, spec.init_time, settings, progress=ic_progress)
         actual_init = datetime.fromisoformat(x.attrs.get("init_utc", spec.init_time.isoformat()))
 
-        report("rolling_out", 0.15)
+        report("rolling_out", ic_end)
         iterator = model.create_iterator(x)
 
         frames: list[xr.Dataset] = []
+        step_share = round((rollout_end - ic_end) / steps, 4)
         for index in range(steps):
             step = next(iterator)
             frames.append(_step_to_dataset(step, actual_init))
             # The iterator only reports whole steps, so step/step count is the finest
             # progress the engine can give; the caller extrapolates the rest.
-            report("rolling_out", 0.15 + 0.75 * (index + 1) / steps,
-                   step=index + 1, steps=steps)
+            report("rolling_out", ic_end + (rollout_end - ic_end) * (index + 1) / steps,
+                   step=index + 1, steps=steps, step_share=step_share)
 
         forecast = xr.concat(frames, dim="time")
         forecast = xr.Dataset({name: xr.DataArray(_to_numpy(var), dims=var.dims,
@@ -119,7 +135,7 @@ def run_forecast(spec: JobSpec, settings: Settings, progress: Progress | None = 
                                for name, var in forecast.data_vars.items()})
         substituted = x.attrs.get("substituted", "")
 
-    report("writing", 0.92)
+    report("writing", 1.0 - TAIL)
     run_id = store.new_run_id(spec.model_id, actual_init)
     path = store.run_dir(settings, run_id)
     path.mkdir(parents=True, exist_ok=True)

@@ -399,14 +399,16 @@ function showAll() {
 // ---------------------------------------------------------------- job panel
 const STAGES = ["loading_model", "initial_conditions", "rolling_out", "writing", "done"];
 const STEP_OF = {
-  queued: 0, loading_model: 0, initial_conditions: 1, downloading_ifs: 1,
+  queued: 0, loading_model: 0, initial_conditions: 1, downloading: 1,
   rolling_out: 2, writing: 3, done: 4,
 };
 
 const MODELS = [];
 const job = {
   id: null, state: "idle", stage: "", progress: 0, error: null, log: [], seen: 0,
-  step: null, steps: null, step_seconds: null, eta_seconds: null, etaAt: null,
+  step: null, steps: null, step_seconds: null, step_share: null,
+  eta_seconds: null, etaAt: null,
+  files: null, files_total: null, megabytes: null, mb_per_s: null,
 };
 
 function jobActive() {
@@ -508,14 +510,36 @@ function renderJobPanel() {
 
 // The engine reports one completed step at a time, so the bar advances in steps;
 // between them it is estimated from the measured duration of the previous ones.
+// The size of one step on the bar comes from the server (step_share), which also
+// accounts for the download that shares the bar with the rollout.
 function displayedProgress() {
   const base = job.progress || 0;
   if (!jobActive() || job.stage !== "rolling_out" || !job.step || !job.steps || !job.step_seconds) {
     return base;
   }
+  const share = job.step_share || 1 / job.steps;
   const since = Math.max(0, (Date.now() - (job.etaAt || Date.now())) / 1000);
-  const within = Math.min(1, since / job.step_seconds);
-  return Math.min(0.9, base + (0.75 / job.steps) * within);
+  // A report can arrive noticeably later than the measured step time, so the bar
+  // creeps at most four fifths of the way into the step it is waiting for.
+  const within = Math.min(0.8, since / job.step_seconds);
+  return Math.min(1, base + share * within);
+}
+
+// What the job is busy with right now, in units the stage can actually count.
+function jobNote() {
+  if (job.state === "done" || job.state === "failed") return "";
+  if (job.stage === "downloading") {
+    const total = job.files_total || 0;
+    const files = job.files || 0;
+    const mb = job.megabytes || 0;
+    if (!total) return "";
+    const rate = job.mb_per_s ? ` · ${I18N.number(job.mb_per_s, 1)} ${t("job.mbPerSecond")}` : "";
+    return `${t("job.files", { files, total })} · ${I18N.number(mb, 1)} ${t("job.mb")}${rate}`;
+  }
+  if (job.stage === "rolling_out" && job.step_seconds) {
+    return t("job.perStep", { seconds: I18N.number(job.step_seconds, 0) });
+  }
+  return "";
 }
 
 function etaLeft() {
@@ -546,18 +570,18 @@ function stateText() {
 
 function renderJobBody() {
   const percent = Math.min(100, Math.round(displayedProgress() * 100));
-  const indeterminate = jobActive() && job.stage === "downloading_ifs";
-  $("job-bar").classList.toggle("indeterminate", indeterminate);
   $("job-bar").classList.toggle("failed", job.state === "failed");
-  $("job-bar").style.width = indeterminate ? "100%" : `${percent}%`;
+  $("job-bar").style.width = `${percent}%`;
   $("job-percent").textContent = `${percent}%`;
   $("job-state").textContent = stateText();
+  $("job-note").textContent = jobNote();
 
   const left = etaLeft();
   const eta = left === null
     ? ""
     : (left < 1 ? ` · ${t("job.lessMinute")}` : ` · ${t("job.eta", { time: mmss(left) })}`);
   $("job-elapsed").textContent = elapsedText() + eta;
+  updateChip();
 }
 
 let jobTimer = null;
@@ -620,7 +644,7 @@ function setChip(text, kind) {
 
 function updateChip() {
   if (jobActive()) {
-    setChip(t("job.chip", { percent: Math.round((job.progress || 0) * 100) }), "running");
+    setChip(t("job.chip", { percent: Math.round(displayedProgress() * 100) }), "running");
   } else if (job.state === "failed") {
     setChip(t("job.chipError"), "error");
   } else if (job.state === "done") {
@@ -639,6 +663,11 @@ function resetJob() {
   job.step = null;
   job.steps = null;
   job.step_seconds = null;
+  job.step_share = null;
+  job.files = null;
+  job.files_total = null;
+  job.megabytes = null;
+  job.mb_per_s = null;
   job.eta_seconds = null;
   job.etaAt = null;
   job.log = [];
@@ -670,6 +699,11 @@ async function startJob(event) {
   job.step = null;
   job.steps = null;
   job.step_seconds = null;
+  job.step_share = null;
+  job.files = null;
+  job.files_total = null;
+  job.megabytes = null;
+  job.mb_per_s = null;
   job.eta_seconds = null;
   job.etaAt = null;
   job.log = [];
@@ -745,6 +779,11 @@ function applyTiming(status) {
   job.step = status.step || null;
   job.steps = status.steps || null;
   job.step_seconds = status.step_seconds || null;
+  job.step_share = status.step_share || null;
+  job.files = status.files === undefined ? null : status.files;
+  job.files_total = status.files_total === undefined ? null : status.files_total;
+  job.megabytes = status.megabytes === undefined ? null : status.megabytes;
+  job.mb_per_s = status.mb_per_s === undefined ? null : status.mb_per_s;
   job.eta_seconds = status.eta_seconds === undefined ? null : status.eta_seconds;
   job.etaAt = status.eta_set_at ? new Date(status.eta_set_at).getTime() : null;
 }
@@ -757,7 +796,10 @@ function applyJobStatus(status) {
   job.started_at = status.started_at || null;
   applyTiming(status);
   job.log = status.log || [];
+  // The log is rendered by index, so a reset without a cleared box would draw
+  // every line a second time (restoreJob and ?job=<id> both land here).
   job.seen = 0;
+  $("job-log").textContent = "";
 }
 
 async function openJobById(id) {
@@ -968,6 +1010,19 @@ function bindLanguageSwitch() {
   });
 }
 
+// The header grows when its controls wrap, and the panels and the zoom buttons are
+// placed below it, so its height is published as a CSS variable instead of guessed.
+function trackHeaderHeight() {
+  const header = document.querySelector(".panel.top");
+  if (!header) return;
+  const publish = () => {
+    document.documentElement.style.setProperty("--header-h", `${Math.round(header.offsetHeight)}px`);
+  };
+  publish();
+  if (typeof ResizeObserver === "function") new ResizeObserver(publish).observe(header);
+  window.addEventListener("resize", publish);
+}
+
 $("point-close").addEventListener("click", () => $("point-panel").classList.add("hidden"));
 $("point-all").addEventListener("click", showAll);
 $("modal-close").addEventListener("click", () => $("modal").classList.add("hidden"));
@@ -982,6 +1037,7 @@ $("job-again").addEventListener("click", resetJob);
 I18N.setLocale(I18N.detect());
 applyStaticText();
 bindLanguageSwitch();
+trackHeaderHeight();
 
 detectApi()
   .then(() => Promise.all([

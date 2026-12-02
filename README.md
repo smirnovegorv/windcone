@@ -7,13 +7,13 @@ button, real ECMWF initial conditions.
 
 ## Screenshots
 
-Real output from a run initialised with ECMWF IFS data (29 November 2026, 18 UTC),
+Real output from a run initialised with ECMWF IFS data (2 December 2026, 00 UTC),
 on the muted OpenStreetMap basemap.
 
 ![Temperature layer](docs/screenshots/01-temperature.jpg)
 
-Temperature over Europe: cold air over the Baltic, +10 °C in the Mediterranean.
-Five layers, switchable units, a point panel on click.
+Temperature over Europe: mild Atlantic air in the west, frost over Scandinavia and
+Siberia. Five layers, switchable units, a point panel on click.
 
 ![Wind particles](docs/screenshots/02-wind-particles.jpg)
 
@@ -27,9 +27,14 @@ Five layers, switchable units, a point panel on click.
 
 «Обновить прогноз»: model, UTC cycle and horizon.
 
-![Running forecast](docs/screenshots/05-progress.jpg)
+![Downloading the initial conditions](docs/screenshots/05-download.jpg)
 
-The same window while the forecast runs: stages, progress and the log.
+The IFS download is counted file by file — 164 GRIB files, ~75 MB — instead of
+sitting on an indeterminate bar.
+
+![Running forecast](docs/screenshots/06-progress.jpg)
+
+The same window while the forecast runs: stage, step, remaining time and the log.
 
 ## What you get
 
@@ -283,7 +288,8 @@ export WINDCONE_IFS_MIRROR=azure
 |---|---|
 | `./scripts/docker-up.sh` (pull ~3.7 GB + 4.8 GB of weights) | 5–15 min, network-bound |
 | weight download inside it (4.8 GB) | 3–10 min |
-| `windcone run --model aurora-1.5-6h --days 1 --source ifs` | ~13 min on a 16 GB card |
+| IFS initial conditions (164 GRIB files, ~75 MB) | 2–3 min from the google mirror |
+| `windcone run --model aurora-1.5-6h --days 1 --source ifs` | 8–13 min on a 16 GB card |
 | `windcone run --model open-meteo-gfs --days 1` (first cycle) | a few seconds plus 480 API calls |
 | the same preview run from the cycle cache | ~3 s |
 
@@ -291,7 +297,7 @@ export WINDCONE_IFS_MIRROR=azure
 
 | Step | Expected |
 |---|---|
-| `./scripts/check.sh` | `35 passed`, then `проверка пройдена` |
+| `./scripts/check.sh` | `41 passed`, then `проверка пройдена` |
 | `windcone models` | three models; only Aurora needs `init` |
 | `windcone run --model persistence --days 1` | a `.nc` file with 4 steps |
 | `windcone run --model open-meteo-gfs --days 1` | a `.nc` file with 4 steps of real GFS fields |
@@ -302,6 +308,8 @@ export WINDCONE_IFS_MIRROR=azure
 | browser | map; five layers for Aurora/open-meteo, three for persistence; labelled pressure, wind toggle, slider, point panel |
 | RU/EN switch | labels change, and a reload keeps the chosen language |
 | «Обновить прогноз» | dialog with model, cycle, horizon, progress and log |
+| the dialog while it downloads | `скачиваю IFS: 164 файлов`, then `N из 164 файлов · X МБ`, bar moving |
+| `docker compose logs app` during a download | one line per stage; no half-written tqdm bars |
 
 ## Troubleshooting
 

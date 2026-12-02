@@ -4,6 +4,8 @@
   --text: #e8eef6;
   --muted: #93a4b8;
   --accent: #4da3ff;
+  /* height of the header, measured in app.js: overlays sit below it */
+  --header-h: 58px;
 }
 
 * { box-sizing: border-box; }
@@ -20,9 +22,9 @@ body {
 #map { position: absolute; inset: 0; }
 #wind-canvas { position: absolute; inset: 0; pointer-events: none; z-index: 5; }
 
-/* the zoom buttons sit below the header instead of behind it */
-.maplibregl-ctrl-top-right { top: 84px; right: 8px; }
-@media (max-width: 1100px) { .maplibregl-ctrl-top-right { top: 122px; } }
+/* the overlays sit below the header instead of behind it; the height is measured
+   because the header grows when the controls wrap on a narrow window */
+.maplibregl-ctrl-top-right { top: calc(14px + var(--header-h) + 10px); right: 8px; }
 
 .panel {
   position: absolute;
@@ -35,8 +37,8 @@ body {
 
 .top {
   top: 14px; left: 14px; right: 14px;
-  display: flex; align-items: center; gap: 14px;
-  padding: 10px 16px;
+  display: flex; align-items: center; gap: 11px;
+  padding: 9px 13px;
   flex-wrap: wrap;
 }
 
@@ -52,9 +54,9 @@ h1 { margin: 0; font-size: 17px; letter-spacing: .3px; }
   background: transparent;
   color: var(--muted);
   border-radius: 999px;
-  padding: 6px 13px;
+  padding: 5px 11px;
   font: inherit;
-  font-size: 13px;
+  font-size: 12.5px;
   cursor: pointer;
 }
 
@@ -65,7 +67,7 @@ h1 { margin: 0; font-size: 17px; letter-spacing: .3px; }
   font-weight: 600;
 }
 
-.controls { margin-left: auto; display: flex; align-items: center; gap: 12px; }
+.controls { margin-left: auto; display: flex; align-items: center; gap: 10px; }
 
 .lang-switch {
   display: inline-flex;
@@ -176,8 +178,8 @@ input[type=range]::-moz-range-thumb {
 
 /* ---------------------------------------------------------------- job panel */
 .job-chip {
-  display: inline-flex; align-items: center; gap: 7px;
-  border: 1px solid var(--line); border-radius: 999px; padding: 5px 12px;
+  display: inline-flex; align-items: center; gap: 6px;
+  border: 1px solid var(--line); border-radius: 999px; padding: 5px 10px;
   background: #101b26; color: var(--text); font: inherit; font-size: 12px;
   cursor: pointer;
 }
@@ -193,7 +195,8 @@ input[type=range]::-moz-range-thumb {
 @keyframes pulse { 50% { opacity: .2; } }
 
 .job-panel {
-  left: 50%; transform: translateX(-50%); top: 92px;
+  left: 50%; transform: translateX(-50%);
+  top: calc(14px + var(--header-h) + 12px);
   width: min(560px, calc(100vw - 28px));
   padding: 14px 16px; z-index: 15;
 }
@@ -222,18 +225,12 @@ input[type=range]::-moz-range-thumb {
   background: linear-gradient(90deg, #2f6fb0, var(--accent));
   transition: width .4s ease;
 }
-.job-bar-fill.indeterminate {
-  background: linear-gradient(90deg, transparent 0%, var(--accent) 45%, transparent 90%);
-  background-size: 45% 100%;
-  background-repeat: no-repeat;
-  animation: slide 1.3s linear infinite;
-}
-@keyframes slide { from { background-position: -60% 0; } to { background-position: 170% 0; } }
 .job-bar-fill.failed { background: #a5443a; }
 .job-meta {
   display: flex; justify-content: space-between;
   font-size: 12px; color: var(--muted); margin-top: 6px;
 }
+.job-note { font-size: 12px; color: var(--muted); margin-top: 4px; min-height: 15px; }
 
 .job-log {
   margin: 10px 0 0; padding: 8px 10px; max-height: 170px; overflow: auto;
@@ -245,7 +242,8 @@ input[type=range]::-moz-range-thumb {
 
 /* ---------------------------------------------------------------- popups */
 .popup {
-  right: 14px; top: 86px; width: 320px; padding: 12px 14px;
+  right: 14px; top: calc(14px + var(--header-h) + 10px);
+  width: 320px; padding: 12px 14px;
   max-height: 60vh; overflow: auto;
 }
 .popup-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }

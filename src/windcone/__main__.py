@@ -54,6 +54,14 @@ def _cmd_run(args: argparse.Namespace) -> None:
             if args.init else datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0))
 
     def progress(stage: str, fraction: float, **extra) -> None:
+        if stage == "downloading":
+            # One line per ten files; the mirror reports bytes far more often.
+            files, total = extra.get("files") or 0, extra.get("files_total") or 0
+            if files != total and files % 10:
+                return
+            print(f"  [{fraction * 100:5.1f}%] скачано {files}/{total} файлов · "
+                  f"{extra.get('megabytes', 0):g} МБ", flush=True)
+            return
         step, steps = extra.get("step"), extra.get("steps")
         detail = f" шаг {step}/{steps}" if step and steps else ""
         print(f"  [{fraction * 100:5.1f}%] {stage}{detail}", flush=True)

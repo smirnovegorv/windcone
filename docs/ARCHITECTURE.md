@@ -29,6 +29,15 @@ can report. The API turns the callbacks into `step`/`steps`, measures the averag
 step time and exposes `eta_seconds` with the moment it was computed; the dialog
 counts the estimate down between polls and fills the bar inside the current step.
 
+The download of the initial conditions is the one part that can be counted exactly:
+one GRIB file per grid time and variable. Earth2Studio asks multiurl for them, and
+multiurl draws a tqdm bar per file — which, outside a terminal, is a stream of
+`\r`-separated fragments that turns the container log into noise. `ic._install_download_hook`
+replaces the bar factory with a tracker (`ic._Downloads`) that keeps the same
+callbacks, reports `files`, `files_total`, `megabytes` and `mb_per_s` to the job,
+and draws nothing. `runner` gives the download the same weight on the bar as one
+rollout step, because on the reference card they take about the same wall time.
+
 ## Images
 
 `compose.yaml` pulls two published images — `windcone-engine` (FastAPI,

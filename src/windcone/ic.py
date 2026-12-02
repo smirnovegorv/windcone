@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 from datetime import datetime, timedelta
+import functools
 import hashlib
 import os
+import threading
+import time
 import urllib.error
 import urllib.request
-from typing import Any
+from typing import Any, Callable, Iterator
 
 import numpy as np
 import xarray as xr
@@ -16,9 +20,160 @@ from .config import Settings
 
 SOURCES = {"ifs": "IFS", "gfs": "GFS"}
 
+# Stage name for "the GRIB files are coming down the wire". The source is in the
+# detail, so the UI and the log do not need one stage per mirror.
+DOWNLOAD_STAGE = "downloading"
+
 
 class SourceNotReady(RuntimeError):
     pass
+
+
+# ------------------------------------------------------------------ downloads
+#
+# Earth2Studio pulls every GRIB file through multiurl, which draws its own tqdm
+# bar per file. Outside a terminal those bars are a stream of \r-separated
+# fragments: the container log fills with half-written duplicates and the web UI
+# learns nothing. So the bars are replaced by a tracker with the same callbacks:
+# no drawing, and the byte counts become one number the job can report.
+
+_REPORT_EVERY = 0.4  # seconds between two updates of the job
+
+
+class _Downloads:
+    """Byte and file counters for the files of one initial-condition fetch."""
+
+    def __init__(self, report: Callable[..., None], expected_files: int) -> None:
+        self.report = report
+        self.expected = max(1, int(expected_files))
+        self.files = 0
+        self.started = 0
+        self.bytes = 0
+        self._active: dict[int, list[int]] = {}
+        self._next_id = 0
+        self._last = 0.0
+        self._started_at = time.monotonic()
+        self._lock = threading.Lock()
+
+    # Bars call these three; the tracker never holds its lock while reporting.
+    def open(self, total: int | None, done: int = 0) -> int:
+        with self._lock:
+            self._next_id += 1
+            ident = self._next_id
+            self._active[ident] = [max(int(done), 0), max(int(total or 0), int(done), 0)]
+            self.started += 1
+        self._publish()
+        return ident
+
+    def update(self, ident: int, chunk: int) -> None:
+        with self._lock:
+            entry = self._active.get(ident)
+            if entry is None:
+                return
+            entry[0] += max(int(chunk), 0)
+            self.bytes += max(int(chunk), 0)
+        self._publish()
+
+    def close(self, ident: int) -> None:
+        with self._lock:
+            if self._active.pop(ident, None) is None:
+                return
+            self.files += 1
+            # A variable sometimes needs more than one file (level splits); grow
+            # the target instead of letting the bar stall below 100%.
+            self.expected = max(self.expected, self.files + len(self._active))
+        self._publish(force=True)
+
+    @property
+    def fraction(self) -> float:
+        with self._lock:
+            done = float(self.files)
+            for position, size in self._active.values():
+                done += min(1.0, position / size) if size else 0.25
+            return max(0.0, min(1.0, done / self.expected))
+
+    @property
+    def counters(self) -> dict[str, Any]:
+        with self._lock:
+            seconds = max(0.001, time.monotonic() - self._started_at)
+            return {
+                "files": self.files,
+                "files_total": max(self.expected, self.started),
+                "megabytes": round(self.bytes / 1e6, 1),
+                "mb_per_s": round(self.bytes / 1e6 / seconds, 1),
+            }
+
+    def _publish(self, force: bool = False) -> None:
+        now = time.monotonic()
+        if not force and now - self._last < _REPORT_EVERY:
+            return
+        self._last = now
+        self.report(DOWNLOAD_STAGE, self.fraction, **self.counters)
+
+
+class _DownloadBar:
+    """Stand-in for the tqdm bar multiurl creates: it reports, it does not draw."""
+
+    def __init__(self, tracker: _Downloads | None, total: int | None = None,
+                 initial: int = 0, desc: str | None = None) -> None:
+        self._tracker = tracker
+        self._ident = tracker.open(total, initial) if tracker else None
+
+    def __enter__(self) -> "_DownloadBar":
+        return self
+
+    def __exit__(self, *exc_info: object) -> None:
+        self.close()
+
+    def update(self, step: int = 1) -> None:
+        if self._tracker is not None and self._ident is not None:
+            self._tracker.update(self._ident, step)
+
+    def close(self) -> None:
+        if self._tracker is not None and self._ident is not None:
+            ident, self._ident = self._ident, None
+            self._tracker.close(ident)
+
+
+_ACTIVE: _Downloads | None = None
+_HOOKED = False
+_HOOK_LOCK = threading.Lock()
+
+
+def _download_bar(*, total: int | None = None, initial: int = 0,
+                  desc: str | None = None, **_: Any) -> _DownloadBar:
+    return _DownloadBar(_ACTIVE, total, initial, desc)
+
+
+def _install_download_hook() -> None:
+    """Send ECMWF's per-file bars to the tracker instead of to the console."""
+    global _HOOKED
+    with _HOOK_LOCK:
+        if _HOOKED:
+            return
+        try:
+            import ecmwf.opendata.client as opendata_client
+        except ImportError:  # the IFS source is not installed: nothing to hook
+            return
+        original = opendata_client.download
+
+        @functools.wraps(original)
+        def download(*args: Any, **kwargs: Any):
+            kwargs.setdefault("progress_bar", _download_bar)
+            return original(*args, **kwargs)
+
+        opendata_client.download = download
+        _HOOKED = True
+
+
+@contextmanager
+def _tracking(tracker: _Downloads | None) -> Iterator[None]:
+    global _ACTIVE
+    _ACTIVE = tracker
+    try:
+        yield
+    finally:
+        _ACTIVE = None
 
 
 def _sizes_from_coords(coords: xr.DataArray) -> dict[str, int]:
@@ -41,6 +196,7 @@ def _make_source(name: str):
     from earth2studio import data as e2s_data
 
     if name == "ifs":
+        _install_download_hook()
         mirror = os.environ.get("WINDCONE_IFS_MIRROR", "google")
         retries = int(os.environ.get("WINDCONE_IFS_RETRIES", "5"))
         retry_after = int(os.environ.get("WINDCONE_IFS_RETRY_AFTER", "10"))
@@ -73,9 +229,18 @@ def _cached_fetch(source_name: str, source, times: list[datetime], variables: li
         if set(map(str, array.coords["variable"].values)) >= set(variables):
             return array
     cache_file.parent.mkdir(parents=True, exist_ok=True)
+    # One GRIB file per (time, variable) is what Earth2Studio asks the mirror for.
+    expected = max(1, len(times) * len(variables))
+    tracker = _Downloads(progress, expected) if progress else None
     if progress:
-        progress(f"downloading_{source_name}", 0.0)
-    array = source(times, variables)
+        progress(DOWNLOAD_STAGE, 0.0, source=source_name, files=0, files_total=expected,
+                 megabytes=0.0, mb_per_s=0.0)
+    with _tracking(tracker):
+        array = source(times, variables)
+    if progress:
+        done: dict[str, Any] = dict(tracker.counters) if tracker else {"files": 0,
+                                                                      "files_total": expected}
+        progress(DOWNLOAD_STAGE, 1.0, source=source_name, **done)
     array = array.load() if hasattr(array, "load") else array
     if getattr(array, "name", None) is None:
         array = array.rename("fields")
