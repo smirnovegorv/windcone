@@ -68,6 +68,10 @@ All three use six-hour steps; the horizon is capped by `WINDCONE_MAX_DAYS`
 (4 days by default) and by the model itself. The preview reuses the same jobs,
 artifact and tile code as Aurora, so the interface behaves identically.
 
+How accurate are the forecasts? [docs/ACCURACY.md](docs/ACCURACY.md) scores a 24-hour
+hindcast against ECMWF and against METAR reports from 11 airports, explains every metric
+in plain words, and lists the model's systematic biases.
+
 ## Quick start
 
 ### Docker
