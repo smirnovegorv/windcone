@@ -7,6 +7,7 @@
   <link rel="icon" href="favicon.png" type="image/png">
   <link rel="stylesheet" href="vendor/maplibre-gl.css">
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="point-forecast.css">
 </head>
 <body>
 <div id="map"></div>
@@ -57,16 +58,80 @@
     <div class="legend-bar" id="legend-bar"></div>
     <div class="legend-scale"><span id="legend-min"></span><span id="legend-label"></span><span id="legend-max"></span></div>
   </div>
-  <div class="attrib" title="Подложка карты" data-i18n-title="map.attribTitle">© OpenStreetMap<span id="data-attrib"></span></div>
+  <div class="attrib">
+    <span title="Подложка карты" data-i18n-title="map.attribTitle">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a></span>
+    <span id="data-attrib"></span>
+  </div>
 </footer>
 
-<div class="panel popup hidden" id="point-panel">
-  <div class="popup-head">
-    <strong id="point-title" data-i18n="point.title">Точка</strong>
-    <button id="point-close" class="close" title="Закрыть" data-i18n-title="common.close">×</button>
+<div class="fp hidden" id="point-panel" role="dialog" aria-labelledby="point-title">
+  <header class="fp-head">
+    <div class="fp-loc">
+      <div class="fp-place" id="point-title">—</div>
+      <div class="fp-coords" id="point-coords"></div>
+    </div>
+    <div class="fp-actions">
+      <button type="button" class="icon-btn" id="point-expand" title="Развернуть" data-i18n-title="point.expand" aria-label="Развернуть" data-i18n-aria-label="point.expand">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 2H2v4M10 2h4v4M6 14H2v-4M10 14h4v-4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+      </button>
+      <button type="button" class="icon-btn" id="point-close" title="Закрыть" data-i18n-title="common.close" aria-label="Закрыть" data-i18n-aria-label="common.close">×</button>
+    </div>
+  </header>
+
+  <div class="fp-readout">
+    <div class="ro-time">
+      <span class="ro-day" id="point-ro-day"></span>
+      <b id="point-ro-time"></b>
+      <span class="ro-tz" id="point-ro-tz" data-i18n="time.local"></span>
+    </div>
+    <div class="ro-vals">
+      <span class="ro-v ro-temp" title="Температура" data-i18n-title="point.tempTitle">
+        <svg viewBox="0 0 12 16" aria-hidden="true"><path d="M6 1.6a1.7 1.7 0 0 1 1.7 1.7v6.2a3.1 3.1 0 1 1-3.4 0V3.3A1.7 1.7 0 0 1 6 1.6Z" fill="none" stroke="currentColor" stroke-width="1.1"/><circle cx="6" cy="11.6" r="1.5" fill="currentColor"/></svg>
+        <b id="point-ro-temp">—</b><i id="point-ro-tempunit"></i>
+      </span>
+      <span class="ro-v ro-wind" title="Ветер" data-i18n-title="point.windTitle">
+        <svg class="ro-arrow" id="point-ro-arrow" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.6 12.4 9.2H9.3V14.4H6.7V9.2H3.6Z" fill="currentColor"/></svg>
+        <b id="point-ro-wind">—</b><i id="point-ro-windunit"></i>
+      </span>
+      <span class="ro-v ro-rain" title="Осадки" data-i18n-title="point.rainTitle">
+        <svg viewBox="0 0 12 14" aria-hidden="true"><path d="M6 1.4c1.7 2.4 3.6 4.7 3.6 6.7A3.6 3.6 0 0 1 2.4 8.1C2.4 6.1 4.3 3.8 6 1.4Z" fill="currentColor"/></svg>
+        <b id="point-ro-rain">—</b><i id="point-ro-rainunit"></i>
+      </span>
+      <span class="ro-v ro-cloud" title="Облачность" data-i18n-title="point.cloudTitle">
+        <svg viewBox="0 0 16 12" aria-hidden="true"><path d="M4.2 11h7.6a3 3 0 0 0 .3-6 4.2 4.2 0 0 0-8-1A3.6 3.6 0 0 0 4.2 11Z" fill="currentColor"/></svg>
+        <b id="point-ro-cloud">—</b><i>%</i>
+      </span>
+    </div>
   </div>
-  <div id="point-body"></div>
-  <button id="point-all" class="ghost wide" data-i18n="point.all">Все данные</button>
+
+  <div class="fp-tabs" role="tablist" aria-label="Вид прогноза">
+    <button class="tab active" id="point-tab-chart" type="button" role="tab" aria-selected="true" data-point-tab="chart" data-i18n="point.chart">График</button>
+    <button class="tab" id="point-tab-table" type="button" role="tab" aria-selected="false" data-point-tab="table" data-i18n="point.table">Таблица</button>
+    <span class="tab-note" id="point-note"></span>
+  </div>
+
+  <div class="fp-body">
+    <div class="pane" id="point-pane-chart">
+      <div class="point-chart-frame">
+        <div class="point-chart-scroll" id="point-chart-scroll">
+          <svg class="chart" id="point-chart" role="img" tabindex="0" aria-label="Метеограмма"></svg>
+        </div>
+        <svg class="chart-gutter" id="point-chart-gutter" aria-hidden="true"></svg>
+      </div>
+      <div class="chart-hint hidden" id="point-chart-hint" data-i18n="point.scroll">Прокрутите вправо →</div>
+    </div>
+    <div class="pane hidden" id="point-pane-table">
+      <div class="tbl-wrap" id="point-table-wrap">
+        <table class="wg" id="point-table"></table>
+      </div>
+      <div class="tbl-hint hidden" id="point-table-hint" data-i18n="point.scroll">Прокрутите вправо →</div>
+    </div>
+  </div>
+
+  <footer class="fp-foot">
+    <span id="point-source"></span>
+    <button type="button" class="link" id="point-all" data-i18n="point.all">Все данные</button>
+  </footer>
 </div>
 
 <section class="panel job-panel hidden" id="job-panel" aria-label="Обновление прогноза" data-i18n-aria-label="job.update">
@@ -116,9 +181,72 @@
   </div>
 </div>
 
+<div class="point-sheet-overlay hidden" id="point-sheet">
+  <section class="sheet" role="dialog" aria-modal="true" aria-labelledby="point-sheet-place">
+    <header class="sheet-head">
+      <div class="sheet-loc">
+        <div class="sheet-kicker" data-i18n="point.forecast">Прогноз для точки</div>
+        <div class="sheet-title">
+          <span class="sheet-place" id="point-sheet-place">—</span>
+          <span class="sheet-coords" id="point-sheet-coords"></span>
+        </div>
+        <div class="sheet-sub" id="point-sheet-sub"></div>
+      </div>
+      <div class="sheet-actions">
+        <button type="button" class="icon-btn" id="point-sheet-close" title="Закрыть" data-i18n-title="common.close" aria-label="Закрыть" data-i18n-aria-label="common.close">×</button>
+      </div>
+    </header>
+
+    <div class="sheet-readout">
+      <div class="ro-time">
+        <span class="ro-day" id="point-sheet-ro-day"></span>
+        <b id="point-sheet-ro-time"></b>
+        <span class="ro-tz" id="point-sheet-ro-tz" data-i18n="time.local"></span>
+      </div>
+      <div class="ro-vals">
+        <span class="ro-v ro-temp"><svg viewBox="0 0 12 16" aria-hidden="true"><path d="M6 1.6a1.7 1.7 0 0 1 1.7 1.7v6.2a3.1 3.1 0 1 1-3.4 0V3.3A1.7 1.7 0 0 1 6 1.6Z" fill="none" stroke="currentColor" stroke-width="1.1"/><circle cx="6" cy="11.6" r="1.5" fill="currentColor"/></svg><b id="point-sheet-ro-temp">—</b><i id="point-sheet-ro-tempunit"></i></span>
+        <span class="ro-v ro-wind"><svg class="ro-arrow" id="point-sheet-ro-arrow" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.6 12.4 9.2H9.3V14.4H6.7V9.2H3.6Z" fill="currentColor"/></svg><b id="point-sheet-ro-wind">—</b><i id="point-sheet-ro-windunit"></i></span>
+        <span class="ro-v ro-rain"><svg viewBox="0 0 12 14" aria-hidden="true"><path d="M6 1.4c1.7 2.4 3.6 4.7 3.6 6.7A3.6 3.6 0 0 1 2.4 8.1C2.4 6.1 4.3 3.8 6 1.4Z" fill="currentColor"/></svg><b id="point-sheet-ro-rain">—</b><i id="point-sheet-ro-rainunit"></i></span>
+        <span class="ro-v ro-cloud"><svg viewBox="0 0 16 12" aria-hidden="true"><path d="M4.2 11h7.6a3 3 0 0 0 .3-6 4.2 4.2 0 0 0-8-1A3.6 3.6 0 0 0 4.2 11Z" fill="currentColor"/></svg><b id="point-sheet-ro-cloud">—</b><i>%</i></span>
+        <span class="ro-v ro-press"><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2 10.5a5 5 0 0 1 10 0" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/><path d="M7 10.5 9.4 6.2" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/><circle cx="7" cy="10.5" r="1" fill="currentColor"/></svg><b id="point-sheet-ro-press">—</b><i id="point-sheet-ro-pressunit"></i></span>
+      </div>
+    </div>
+
+    <div class="sheet-tabs" role="tablist" aria-label="Вид прогноза">
+      <button class="tab active" type="button" role="tab" aria-selected="true" data-point-sheet-tab="chart" data-i18n="point.meteogram">Метеограмма</button>
+      <button class="tab" type="button" role="tab" aria-selected="false" data-point-sheet-tab="table" data-i18n="point.table">Таблица</button>
+      <span class="sheet-note" data-i18n="point.note">наведите курсор, чтобы прочитать значения</span>
+    </div>
+
+    <div class="sheet-body">
+      <div class="pane" id="point-sheet-pane-chart">
+        <div class="point-chart-frame">
+          <div class="point-chart-scroll" id="point-sheet-chart-wrap">
+            <svg class="chart big-chart" id="point-sheet-chart" role="img" tabindex="0" aria-label="Метеограмма"></svg>
+          </div>
+          <svg class="chart-gutter" id="point-sheet-chart-gutter" aria-hidden="true"></svg>
+        </div>
+        <div class="chart-hint hidden" id="point-sheet-chart-hint" data-i18n="point.scroll">Прокрутите вправо →</div>
+      </div>
+      <div class="pane hidden" id="point-sheet-pane-table">
+        <div class="tbl-wrap wide" id="point-sheet-table-wrap">
+          <table class="wg wide" id="point-sheet-table"></table>
+        </div>
+        <div class="tbl-hint hidden" id="point-sheet-table-hint" data-i18n="point.scroll">Прокрутите вправо →</div>
+        <div class="table-summary" id="point-sheet-summary"></div>
+      </div>
+    </div>
+
+    <footer class="sheet-foot">
+      <div class="sheet-src" id="point-sheet-source"></div>
+    </footer>
+  </section>
+</div>
+
 <script src="vendor/maplibre-gl.js"></script>
 <script src="wind.js"></script>
 <script src="i18n.js"></script>
+<script src="point-forecast.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

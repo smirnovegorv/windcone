@@ -161,15 +161,24 @@ class WindParticles {
 
       const latRad = Math.atan(Math.sinh(Math.PI * (1 - 2 * particle.y)));
       const cosLat = Math.max(Math.cos(latRad), 0.15);
-      // Compress with a square root so strong cyclones do not sprint.
-      const visual = Math.sqrt(speed) * 5.0e-3;
-      const dx = (u / speed) * visual * dt / cosLat;
-      const dy = -(v / speed) * visual * dt;
+
+      // Move in screen pixels, not in Mercator units, so the on-screen speed is
+      // independent of zoom. The Mercator-to-pixel factors change with zoom, so
+      // converting the per-frame pixel step back to Mercator keeps the particle
+      // in the field while its screen trail stays the same length.
+      const dirX = u / cosLat;
+      const dirY = -v;
+      const dirLen = Math.hypot(dirX, dirY) || 1;
+      const screenSpeed = Math.min(130, 8 + Math.sqrt(speed) * 16);
+      const pixelDx = (dirX / dirLen) * screenSpeed * dt;
+      const pixelDy = (dirY / dirLen) * screenSpeed * dt;
+      const mercPerPixelX = (box.right - box.left) / this.width;
+      const mercPerPixelY = (box.bottom - box.top) / this.height;
 
       const x0 = ((particle.x - box.left) / (box.right - box.left)) * this.width;
       const y0 = ((particle.y - box.top) / (box.bottom - box.top)) * this.height;
-      particle.x += dx;
-      particle.y += dy;
+      particle.x += pixelDx * mercPerPixelX;
+      particle.y += pixelDy * mercPerPixelY;
       const x1 = ((particle.x - box.left) / (box.right - box.left)) * this.width;
       const y1 = ((particle.y - box.top) / (box.bottom - box.top)) * this.height;
 

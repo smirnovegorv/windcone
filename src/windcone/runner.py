@@ -10,7 +10,7 @@ from typing import Any, Callable
 import numpy as np
 import xarray as xr
 
-from . import ic, openmeteo, store
+from . import credits, ic, openmeteo, store
 from .config import Settings
 from .models import ModelSpec, capacity_error, get_spec, load_model
 
@@ -139,6 +139,19 @@ def run_forecast(spec: JobSpec, settings: Settings, progress: Progress | None = 
     run_id = store.new_run_id(spec.model_id, actual_init)
     path = store.run_dir(settings, run_id)
     path.mkdir(parents=True, exist_ok=True)
+    created = datetime.now(timezone.utc).isoformat()
+    attribution = credits.for_source(spec.source, spec.model_id)
+    # CC BY 4.0 wants the credit to travel with the data, so the downloaded file
+    # carries the same text as the footer and meta.json.
+    forecast.attrs.update({
+        "title": f"windcone forecast, {spec.model_id}",
+        "model": spec.model_id,
+        "init_time": actual_init.isoformat(),
+        "created_at": created,
+        "source_data": attribution["dataset"] if attribution else spec.source,
+        "licence": attribution["licence"] if attribution else "none",
+        "attribution": attribution["text"] if attribution else "",
+    })
     forecast.to_netcdf(path / store.ARTIFACT)
 
     store.write_meta(path, {
@@ -150,7 +163,8 @@ def run_forecast(spec: JobSpec, settings: Settings, progress: Progress | None = 
         "variables": sorted(forecast.data_vars),
         "source": spec.source,
         "substituted": substituted,
-        "created_at": datetime.now(timezone.utc).isoformat(),
+        "attribution": attribution,
+        "created_at": created,
         "artifact": store.ARTIFACT,
     })
     store.prune(settings)

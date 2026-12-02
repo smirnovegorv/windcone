@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>windcone · окно прогноза — демо</title>
+<link rel="stylesheet" href="forecast-popup.css">
+</head>
+<body>
+
+<div class="stage" id="stage">
+
+  <div class="map" id="map">
+    <div class="map-scrim"></div>
+
+    <!-- demo chrome: this is a design mock, not the product UI -->
+    <div class="demo-bar">
+      <div class="demo-badge">
+        <span class="demo-logo">◭</span>
+        <span class="demo-name">windcone</span>
+        <span class="demo-sep">·</span>
+        <span class="demo-title" data-i18n="demo.title">демо окна прогноза</span>
+        <span class="demo-tag" data-i18n="demo.tag">данные синтетические</span>
+      </div>
+      <div class="demo-tools">
+        <label class="demo-unit" title="Единицы ветра" aria-label="Единицы ветра">
+          <select id="wind-units"></select>
+        </label>
+        <div class="seg" id="lang-switch" role="group" aria-label="Язык демо">
+          <button type="button" data-lang="ru" class="active">RU</button>
+          <button type="button" data-lang="en">EN</button>
+        </div>
+        <button type="button" class="tool-btn" id="toggle-popup" data-i18n="demo.toggle">Окно</button>
+        <button type="button" class="tool-btn accent" id="demo-expand" data-i18n="demo.expand">Развёрнутый вид</button>
+      </div>
+    </div>
+
+    <button class="pin" id="pin" type="button" aria-label="Выбранная точка">
+      <span class="pin-ring"></span>
+      <span class="pin-core"></span>
+    </button>
+
+    <!-- ============================ compact forecast window ============================ -->
+    <aside class="fp" id="popup" role="dialog" aria-labelledby="fp-place">
+
+      <header class="fp-head">
+        <div class="fp-loc">
+          <div class="fp-place" id="fp-place">Санкт-Петербург</div>
+          <div class="fp-coords">
+            <span id="fp-coords">60,02° N · 30,25° E</span>
+            <span class="dot">·</span>
+            <span id="fp-run">Aurora 1.5 · IFS 12Z</span>
+          </div>
+        </div>
+        <div class="fp-actions">
+          <button class="icon-btn" id="fp-expand" type="button" title="Развернуть" aria-label="Развернуть">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 2H2v4M10 2h4v4M6 14H2v-4M10 14h4v-4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+          </button>
+          <button class="icon-btn" id="fp-close" type="button" title="Закрыть" aria-label="Закрыть">×</button>
+        </div>
+      </header>
+
+      <div class="fp-readout" id="fp-readout">
+        <div class="ro-time">
+          <span class="ro-day" id="ro-day">Сегодня</span>
+          <b id="ro-hour">13:00</b>
+          <span class="ro-tz" id="ro-tz">МСК</span>
+        </div>
+        <div class="ro-vals">
+          <span class="ro-v ro-temp" title="Температура">
+            <svg viewBox="0 0 12 16" aria-hidden="true"><path d="M6 1.6a1.7 1.7 0 0 1 1.7 1.7v6.2a3.1 3.1 0 1 1-3.4 0V3.3A1.7 1.7 0 0 1 6 1.6Z" fill="none" stroke="currentColor" stroke-width="1.1"/><circle cx="6" cy="11.6" r="1.5" fill="currentColor"/></svg>
+            <b id="ro-temp">−2,4°</b>
+          </span>
+          <span class="ro-v ro-wind" title="Ветер">
+            <svg class="ro-arrow" id="ro-arrow" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.6 12.4 9.2H9.3V14.4H6.7V9.2H3.6Z" fill="currentColor"/></svg>
+            <b id="ro-wind">7,2</b><i>м/с</i>
+          </span>
+          <span class="ro-v ro-rain" title="Осадки">
+            <svg viewBox="0 0 12 14" aria-hidden="true"><path d="M6 1.4c1.7 2.4 3.6 4.7 3.6 6.7A3.6 3.6 0 0 1 2.4 8.1C2.4 6.1 4.3 3.8 6 1.4Z" fill="currentColor"/></svg>
+            <b id="ro-rain">0,2</b><i>мм</i>
+          </span>
+          <span class="ro-v ro-cloud" title="Облачность">
+            <svg viewBox="0 0 16 12" aria-hidden="true"><path d="M4.2 11h7.6a3 3 0 0 0 .3-6 4.2 4.2 0 0 0-8-1A3.6 3.6 0 0 0 4.2 11Z" fill="currentColor"/></svg>
+            <b id="ro-cloud">85</b><i>%</i>
+          </span>
+        </div>
+      </div>
+
+      <div class="fp-tabs" role="tablist" aria-label="Вид прогноза">
+        <button class="tab active" id="tab-chart" type="button" role="tab" aria-selected="true" data-tab="chart" data-i18n="tab.chart">График</button>
+        <button class="tab" id="tab-table" type="button" role="tab" aria-selected="false" data-tab="table" data-i18n="tab.table">Таблица</button>
+        <span class="tab-note" id="tab-note">48 ч</span>
+      </div>
+
+      <div class="fp-body">
+        <div class="pane" id="pane-chart">
+          <svg class="chart" id="chart" viewBox="0 0 372 276" tabindex="0" role="img" aria-label="Метеограмма на 48 часов"></svg>
+        </div>
+        <div class="pane hidden" id="pane-table">
+          <div class="tbl-wrap" id="tbl-wrap">
+            <table class="wg" id="wg"></table>
+          </div>
+          <div class="tbl-hint" id="tbl-hint" data-i18n="table.hint">Прокрутите вправо →</div>
+        </div>
+      </div>
+
+      <footer class="fp-foot">
+        <span class="fp-src" id="fp-src">2 дек, 00:00 UTC · шаг 1 ч</span>
+        <button class="link" id="fp-all" type="button" data-i18n="foot.all">Все переменные →</button>
+      </footer>
+    </aside>
+
+    <div class="map-hint" id="map-hint" data-i18n="demo.hint">Клик по карте — новая точка · наведение на график показывает значения · клик закрепляет время</div>
+    <div class="map-attrib">© OpenStreetMap</div>
+  </div>
+</div>
+
+<!-- ============================ expanded forecast sheet ============================ -->
+<div class="overlay hidden" id="overlay">
+  <section class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-place">
+    <header class="sheet-head">
+      <div class="sheet-loc">
+        <div class="sheet-kicker" data-i18n="sheet.kicker">Прогноз для точки</div>
+        <div class="sheet-title">
+          <span class="sheet-place" id="sheet-place">Санкт-Петербург</span>
+          <span class="sheet-coords" id="sheet-coords">60,02° N · 30,25° E</span>
+        </div>
+        <div class="sheet-sub" id="sheet-sub">Aurora 1.5 · IFS 12Z · 2 дек, 00:00 UTC · время местное (МСК)</div>
+      </div>
+      <div class="sheet-actions">
+        <button class="icon-btn" id="sheet-close" type="button" title="Закрыть" aria-label="Закрыть">×</button>
+      </div>
+    </header>
+
+    <div class="sheet-readout">
+      <div class="ro-time">
+        <span class="ro-day" id="sheet-ro-day">Сегодня</span>
+        <b id="sheet-ro-hour">13:00</b>
+        <span class="ro-tz">МСК</span>
+      </div>
+      <div class="ro-vals">
+        <span class="ro-v ro-temp"><svg viewBox="0 0 12 16" aria-hidden="true"><path d="M6 1.6a1.7 1.7 0 0 1 1.7 1.7v6.2a3.1 3.1 0 1 1-3.4 0V3.3A1.7 1.7 0 0 1 6 1.6Z" fill="none" stroke="currentColor" stroke-width="1.1"/><circle cx="6" cy="11.6" r="1.5" fill="currentColor"/></svg><b id="sheet-ro-temp">−2,4°</b></span>
+        <span class="ro-v ro-wind"><svg class="ro-arrow" id="sheet-ro-arrow" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.6 12.4 9.2H9.3V14.4H6.7V9.2H3.6Z" fill="currentColor"/></svg><b id="sheet-ro-wind">7,2</b><i>м/с</i></span>
+        <span class="ro-v ro-rain"><svg viewBox="0 0 12 14" aria-hidden="true"><path d="M6 1.4c1.7 2.4 3.6 4.7 3.6 6.7A3.6 3.6 0 0 1 2.4 8.1C2.4 6.1 4.3 3.8 6 1.4Z" fill="currentColor"/></svg><b id="sheet-ro-rain">0,2</b><i>мм</i></span>
+        <span class="ro-v ro-cloud"><svg viewBox="0 0 16 12" aria-hidden="true"><path d="M4.2 11h7.6a3 3 0 0 0 .3-6 4.2 4.2 0 0 0-8-1A3.6 3.6 0 0 0 4.2 11Z" fill="currentColor"/></svg><b id="sheet-ro-cloud">85</b><i>%</i></span>
+        <span class="ro-v ro-press"><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2 10.5a5 5 0 0 1 10 0" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/><path d="M7 10.5 9.4 6.2" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/><circle cx="7" cy="10.5" r="1" fill="currentColor"/></svg><b id="sheet-ro-press">1008</b><i>гПа</i></span>
+      </div>
+    </div>
+
+    <div class="sheet-tabs" role="tablist" aria-label="Вид прогноза">
+      <button class="tab active" type="button" role="tab" aria-selected="true" data-sheet-tab="chart" data-i18n="sheet.meteogram">Метеограмма</button>
+      <button class="tab" type="button" role="tab" aria-selected="false" data-sheet-tab="table" data-i18n="sheet.table">Таблица</button>
+      <span class="sheet-note" id="sheet-note" data-i18n="sheet.note">наведите курсор, чтобы прочитать значения</span>
+    </div>
+
+    <div class="sheet-body">
+      <div class="pane" id="sheet-pane-chart">
+        <svg class="big-chart" id="big-chart" viewBox="0 0 900 432" tabindex="0" role="img" aria-label="Метеограмма на 48 часов"></svg>
+      </div>
+      <div class="pane hidden" id="sheet-pane-table">
+        <div class="tbl-wrap wide" id="big-tbl-wrap">
+          <table class="wg wide" id="big-table"></table>
+        </div>
+        <div class="table-summary" id="big-summary"></div>
+      </div>
+    </div>
+
+    <footer class="sheet-foot">
+      <div class="sheet-src" id="sheet-src">Aurora 1.5 · IFS 12Z · синтетические данные для демонстрации дизайна</div>
+    </footer>
+  </section>
+</div>
+
+<div class="toast hidden" id="toast"></div>
+
+<script src="forecast-popup.js"></script>
+</body>
+</html>

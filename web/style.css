@@ -172,9 +172,15 @@ input[type=range]::-moz-range-thumb {
   font-size: 11px; color: var(--muted); margin-top: 4px;
 }
 
-.attrib { font-size: 10px; color: var(--muted); white-space: nowrap; padding-bottom: 6px; }
+.attrib {
+  display: flex; flex-direction: column; align-items: flex-end; gap: 2px;
+  font-size: 10px; color: var(--muted); padding-bottom: 6px;
+  text-align: right; line-height: 1.4;
+}
 .attrib a { color: inherit; text-decoration: none; }
 .attrib a:hover { text-decoration: underline; }
+/* the data credit is what CC BY 4.0 asks for, so it is not the faintest line */
+#data-attrib:not(:empty) { color: #a9bbcf; margin-top: 1px; }
 
 /* ---------------------------------------------------------------- job panel */
 .job-chip {

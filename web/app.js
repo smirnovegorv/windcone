@@ -172,6 +172,14 @@ function setWindEnabled(enabled) {
 
 // ---------------------------------------------------------------- map
 let map = null;
+let pointMarker = null;
+
+function clearPointMarker() {
+  if (pointMarker) {
+    pointMarker.remove();
+    pointMarker = null;
+  }
+}
 
 function opacityFor(layer) {
   return OPACITY[layer] ?? 0.8;
@@ -223,7 +231,10 @@ function buildMap() {
   }
   map.on("resize", () => wind.particles && wind.particles.resize());
   // trails are drawn in screen space, so any camera move makes them stale
-  map.on("move", () => wind.particles && wind.particles.clear());
+  map.on("move", () => {
+    if (wind.particles) wind.particles.clear();
+    if (window.WindconePoint) WindconePoint.reposition();
+  });
 
   map.on("click", async (event) => {
     const { lat, lng } = event.lngLat;
@@ -258,6 +269,7 @@ function applyLayer() {
 }
 
 function applyStep() {
+  if (state.point && window.WindconePoint) WindconePoint.syncStep(state.step);
   if (!map || !map.getSource("weather")) return;
   map.getSource("weather").setTiles([tileUrl()]);
   updateTimeLabel();
@@ -312,13 +324,21 @@ function renderTicks() {
   const count = state.times.length;
   box.innerHTML = "";
   const span = Math.max(1, count - 1);
+  const longRun = count > 12;
 
   state.times.forEach((iso, index) => {
     const tick = document.createElement("button");
     const isMidnight = iso.slice(11, 16) === "00:00";
     tick.className = "tick" + (index === state.step ? " active" : "") + (isMidnight ? " day" : "");
     tick.style.left = `${(index / span) * 100}%`;
-    tick.innerHTML = `<span class="tick-mark"></span><span class="tick-label">${iso.slice(11, 16)}</span>`;
+    let label = "";
+    if (!longRun) {
+      label = iso.slice(11, 16);
+    } else if (index === 0 || isMidnight) {
+      const date = new Date(iso + "Z");
+      label = `${date.getUTCDate()}.${String(date.getUTCMonth() + 1).padStart(2, "0")}`;
+    }
+    tick.innerHTML = `<span class="tick-mark"></span><span class="tick-label">${label}</span>`;
     tick.title = iso.replace("T", " ") + " UTC";
     tick.addEventListener("click", () => {
       state.step = index;
@@ -347,40 +367,16 @@ async function updateLegend() {
 
 // ---------------------------------------------------------------- point panel
 async function showPoint(lat, lon) {
+  if (!state.runId) return;
   const data = await api(`/v1/runs/${state.runId}/point?lat=${lat.toFixed(3)}&lon=${lon.toFixed(3)}`);
   state.point = data;
-  $("point-panel").classList.remove("hidden");
-  renderPoint(data);
-}
-
-function renderPoint(data) {
-  const lat = Number(data.lat);
-  const lon = ((Number(data.lon) + 180) % 360 + 360) % 360 - 180;
-  $("point-title").textContent = `${lat.toFixed(2)}°, ${lon.toFixed(2)}°`;
-
-  // Not every engine produces every layer (persistence has four variables only),
-  // so read defensively and print a dash for the missing ones.
-  const value = (name, index) => (data.series[name] || [])[index];
-  const num = (v, transform, digits = 1) =>
-    (v === null || v === undefined ? "—" : fmt(transform(v), digits));
-
-  const rows = data.time.map((time, index) => {
-    const temp = value("t2m", index);
-    const u = value("u10m", index);
-    const v = value("v10m", index);
-    const speed = Number.isFinite(u) && Number.isFinite(v) ? Math.hypot(u, v) : null;
-    return `<tr><td>${formatPointTime(time)}</td>
-            <td>${num(temp, (x) => convert(x - 273.15, "temp", state.units.temp))}</td>
-            <td>${num(speed, (x) => convert(x, "wind", state.units.wind))}</td>
-            <td>${num(value("msl", index), (x) => convert(x, "pressure", state.units.pressure), 0)}</td>
-            <td>${num(value("tcc", index), (x) => x * 100, 0)}</td>
-            <td>${num(value("tp1h", index), (x) => convert(x * 1000, "precip", state.units.precip), 2)}</td></tr>`;
-  }).join("");
-
-  $("point-body").innerHTML = `<table><thead><tr>
-      <th>${t("point.time")}</th><th>${t("point.temp")}</th><th>${t("point.wind")}</th>
-      <th>${t("point.pressure")}</th><th>${t("point.cloud")}</th><th>${t("point.precip")}</th>
-    </tr></thead><tbody>${rows}</tbody></table>`;
+  if (map) {
+    clearPointMarker();
+    pointMarker = new maplibregl.Marker({ color: "#4da3ff" })
+      .setLngLat([((lon + 180) % 360 + 360) % 360 - 180, lat])
+      .addTo(map);
+  }
+  if (window.WindconePoint) WindconePoint.show(data, state.runMeta, state.step);
 }
 
 function showAll() {
@@ -841,14 +837,48 @@ async function restoreJob() {
   return true;
 }
 
+// Both ECMWF open data and Open-Meteo are CC BY 4.0: the credit names the origin,
+// the dataset, the licence and the fact that the fields were modified, and it links
+// to the licence. The long legal sentence lives in NOTICE.md, meta.json and the
+// NetCDF attributes; the footer stays one line.
+const CREDITS = {
+  ecmwf: "https://www.ecmwf.int/en/forecasts/datasets/open-data",
+  openMeteo: "https://open-meteo.com/",
+  licence: "https://creativecommons.org/licenses/by/4.0/",
+};
+
+function creditLink(text, href) {
+  return `<a href="${href}" target="_blank" rel="noopener">${text}</a>`;
+}
+
+function dataCredit(meta) {
+  if (!meta) return "";
+  const model = (meta.job && meta.job.model_id) || "";
+  if (meta.source === "ifs") {
+    return t("attrib.ifs", {
+      ecmwf: creditLink("ECMWF", CREDITS.ecmwf),
+      licence: creditLink(t("attrib.licence"), CREDITS.licence),
+      model,
+    });
+  }
+  if (meta.source === "open-meteo") {
+    return t("attrib.openMeteo", {
+      openMeteo: creditLink("Open-Meteo.com", CREDITS.openMeteo),
+      licence: creditLink(t("attrib.licence"), CREDITS.licence),
+    });
+  }
+  if (meta.source === "gfs") {
+    return t("attrib.gfs");
+  }
+  return "";
+}
+
 function renderRunInfo() {
   const dataAttrib = $("data-attrib");
   if (dataAttrib) {
-    if (state.runMeta && state.runMeta.source === "open-meteo") {
-      dataAttrib.innerHTML = ' · <a href="https://open-meteo.com/" target="_blank" rel="noopener">Weather data by Open-Meteo.com</a>';
-    } else {
-      dataAttrib.textContent = "";
-    }
+    dataAttrib.innerHTML = dataCredit(state.runMeta);
+    dataAttrib.title = (state.runMeta && state.runMeta.attribution
+      && state.runMeta.attribution.text) || "";
   }
   if (state.runError) {
     $("run-info").textContent = t("error.noData", { error: state.runError });
@@ -871,6 +901,11 @@ function renderRunInfo() {
 }
 
 async function loadRun() {
+  if (state.point) {
+    state.point = null;
+    if (window.WindconePoint) WindconePoint.close();
+  }
+  clearPointMarker();
   const { runs } = await api("/v1/runs");
   state.runError = null;
   state.runs = runs;
@@ -917,7 +952,7 @@ async function loadRun() {
     $("units").addEventListener("change", (event) => {
       state.units[familyOf(state.layer)] = event.target.value;
       applyLayer();
-      if (state.point) renderPoint(state.point);
+      if (state.point && window.WindconePoint) WindconePoint.setUnits(state.units);
     });
     $("wind-toggle").addEventListener("change", (event) => setWindEnabled(event.target.checked));
   } else {
@@ -982,7 +1017,7 @@ function renderLocalizedUI() {
   }
   updateChip();
   if (state.point) {
-    renderPoint(state.point);
+    if (window.WindconePoint) WindconePoint.refresh();
     if (!$("modal").classList.contains("hidden")) showAll();
   }
 }
@@ -1023,8 +1058,6 @@ function trackHeaderHeight() {
   window.addEventListener("resize", publish);
 }
 
-$("point-close").addEventListener("click", () => $("point-panel").classList.add("hidden"));
-$("point-all").addEventListener("click", showAll);
 $("modal-close").addEventListener("click", () => $("modal").classList.add("hidden"));
 $("refresh").addEventListener("click", showJobPanel);
 $("job-chip").addEventListener("click", showJobPanel);
@@ -1038,6 +1071,31 @@ I18N.setLocale(I18N.detect());
 applyStaticText();
 bindLanguageSwitch();
 trackHeaderHeight();
+
+if (window.WindconePoint) {
+  WindconePoint.init({
+    t,
+    tn,
+    unitLabel,
+    convert,
+    fmt,
+    localeTag,
+    formatStart,
+    stepHours,
+    getUnits: () => state.units,
+    projectPoint(lat, lon) {
+      if (!map) return null;
+      const point = map.project([((lon + 180) % 360 + 360) % 360 - 180, lat]);
+      return { x: point.x, y: point.y };
+    },
+    onStep(index) {
+      state.step = index;
+      applyStep();
+    },
+    onAll: showAll,
+    onClose: clearPointMarker,
+  });
+}
 
 detectApi()
   .then(() => Promise.all([

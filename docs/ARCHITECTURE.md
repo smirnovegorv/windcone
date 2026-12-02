@@ -85,11 +85,20 @@ coordinate against 600 calls/minute.
 
 ```
 runs/<run_id>/forecast.nc   dims (time, lat, lon), one data variable per field
-runs/<run_id>/meta.json     job, steps, step_hours, variables, source, created_at
+runs/<run_id>/meta.json     job, steps, step_hours, variables, source, created_at,
+                            attribution
 runs/<run_id>/tiles/        rendered tile cache
 ```
 
 The web layer knows only this contract. `meta.json` is what `/v1/runs` lists.
+
+`attribution` is the CC BY 4.0 credit for the data the run was built from
+(`credits.for_source`): originator, dataset, access route, licence and what we
+changed. The same text is written into the global attributes of `forecast.nc`
+(`attribution`, `licence`, `source_data`, `model`), and the map footer renders it
+from `meta.json`, so the credit follows the run being displayed and survives a
+download of the artifact.
+
 `/v1/runs/{id}/layers` exposes only layers whose variables exist in the
 artifact, so a persistence run does not offer clouds or precipitation; tiles and
 the wind field also return 404 instead of a traceback when a variable is absent.
@@ -137,6 +146,13 @@ fading trail, and are drawn in four batched stroke passes per frame.
 
 NetCDF4 datasets are not thread-safe, so reads take a render lock; tiles are
 cached, so the first view of a layer is the only one that pays for it.
+
+The point forecast window is a separate browser module: `web/point-forecast.js`
+owns its compact meteogram, table, unit formatting and expanded sheet, and
+`web/app.js` wires it to the selected map point, the current model step, the
+units selector and the language. The number of cells is taken from the `/point`
+response, not hard-coded, so the same window works for every model step; long
+runs scroll horizontally while the row labels stay fixed.
 
 ## Localisation
 

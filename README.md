@@ -359,6 +359,28 @@ command.
 
 `scripts/publish.sh` builds the same images and pushes them to GHCR.
 
+## Licences and attribution
+
+Windcone is MIT licensed. The forecast is built from other people's data, and
+CC BY 4.0 asks for a credit that names the origin, the dataset, the licence and
+the change we made:
+
+| Who | What we show |
+|---|---|
+| ECMWF IFS open data | «данные: ECMWF IFS, © ECMWF, CC BY 4.0 · изменено моделью aurora-1.5-6h», with links to ECMWF and the licence |
+| Open-Meteo (`open-meteo-gfs`) | «погодные данные Open-Meteo.com, CC BY 4.0 · интерполировано на 0,25°» |
+| Basemap | «© OpenStreetMap contributors», linked to openstreetmap.org/copyright |
+
+The credit sits in the footer of the map, next to the data it describes, and it
+follows the run on screen: pick an Aurora run and it credits ECMWF, pick the
+preview and it credits Open-Meteo. The same sentence is stored in `meta.json`
+(`attribution`) and in the global attributes of the NetCDF, so a downloaded
+artifact keeps it — CC BY 4.0 wants the credit to travel with the data.
+
+The full notices, including the model terms and the licences of the libraries,
+are in [NOTICE.md](NOTICE.md). ECMWF's logo is not used anywhere: their guidance
+allows text attribution only.
+
 ## Notes
 
 Weights come from Hugging Face at a pinned revision; `init` reads sizes and
@@ -371,5 +393,4 @@ zeros and recorded in `meta.json` as `"substituted": "sic"`.
 Windcone does not replace official forecasts: it is a global AI forecast running
 on a consumer GPU.
 
-MIT licensed; model weights follow their authors' terms — see [NOTICE.md](NOTICE.md).
 How the pieces fit together: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
