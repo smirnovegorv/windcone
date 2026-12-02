@@ -271,6 +271,10 @@
     $("point-sheet-source").textContent = sourceText(true);
   }
 
+  // Meteorological direction is where the wind comes from; arrows and particles
+  // show where it goes. Keep that 180° difference explicit in one place.
+  const toDirection = (from) => (from + 180) % 360;
+
   // ---------------------------------------------------------------- readout
   function setArrow(node, dir) {
     if (!node) return;
@@ -279,7 +283,7 @@
       return;
     }
     node.style.opacity = "1";
-    node.style.transform = `rotate(${dir}deg)`;
+    node.style.transform = `rotate(${toDirection(dir)}deg)`;
   }
 
   function updateReadout() {
@@ -561,11 +565,11 @@
       const ink = windInk(composed);
       const bx = cx(i);
       const deg = finite(d) ? Math.round(d) % 360 : null;
-      out.push(`<rect x="${x.toFixed(2)}" y="${geo.wind.y}" width="${cellW.toFixed(2)}" height="${geo.wind.h}" fill="rgba(${rgb[0]},${rgb[1]},${rgb[2]},${alpha})"><title>${windText(s, 0)} ${unitText("wind")}${deg === null ? "" : ` · ${deg}°`}</title></rect>`);
+      out.push(`<rect x="${x.toFixed(2)}" y="${geo.wind.y}" width="${cellW.toFixed(2)}" height="${geo.wind.h}" fill="rgba(${rgb[0]},${rgb[1]},${rgb[2]},${alpha})"><title>${windText(s, 0)} ${unitText("wind")}${deg === null ? "" : ` · ${deg}° ${ctx.t("point.from")}`}</title></rect>`);
       out.push(`<g>
         <text class="wind-label" x="${bx.toFixed(2)}" y="${(geo.wind.y + geo.windText.speed).toFixed(2)}" text-anchor="middle" font-size="${geo.cell.speed}" font-weight="600" fill="${ink}">${windText(s, 0)}</text>
-        ${deg === null ? "" : `<g transform="translate(${bx.toFixed(2)},${(geo.wind.y + geo.windText.arrow).toFixed(2)}) rotate(${deg})">${arrowStroke(geo.arrow, ink, geo.arrowWidth)}</g>`}
-        ${deg === null ? "" : `<text class="wind-label" x="${bx.toFixed(2)}" y="${(geo.wind.y + geo.windText.deg).toFixed(2)}" text-anchor="middle" font-size="${geo.cell.deg}" fill="${ink}">${deg}°</text>`}
+        ${deg === null ? "" : `<g transform="translate(${bx.toFixed(2)},${(geo.wind.y + geo.windText.arrow).toFixed(2)}) rotate(${toDirection(deg)})">${arrowStroke(geo.arrow, ink, geo.arrowWidth)}</g>`}
+        ${deg === null ? "" : `<text class="wind-label" x="${bx.toFixed(2)}" y="${(geo.wind.y + geo.windText.deg).toFixed(2)}" text-anchor="middle" font-size="${geo.cell.deg}" fill="${ink}">${deg}°<tspan dx="1" font-size="${(geo.cell.deg * 0.7).toFixed(1)}" fill-opacity="0.72">${ctx.t("point.fromShort")}</tspan></text>`}
       </g>`);
     }
 
@@ -742,9 +746,9 @@
       const composed = rgb.map((channel, k) => Math.round(channel * alpha + PANEL_RGB[k] * (1 - alpha)));
       const ink = windInk(composed);
       const deg = finite(d) ? Math.round(d) % 360 : null;
-      return `<td class="wind" style="background:rgba(${rgb[0]},${rgb[1]},${rgb[2]},${alpha.toFixed(2)})">
+      return `<td class="wind" style="background:rgba(${rgb[0]},${rgb[1]},${rgb[2]},${alpha.toFixed(2)})"${deg === null ? "" : ` title="${deg}° ${ctx.t("point.from")}"`}>
         <span class="wind-cell">
-          ${deg === null ? "" : `<svg class="wc-arrow" viewBox="0 0 16 16" aria-hidden="true" style="transform:rotate(${deg}deg)">${arrowPath(ink)}</svg>`}
+          ${deg === null ? "" : `<svg class="wc-arrow" viewBox="0 0 16 16" aria-hidden="true" style="transform:rotate(${toDirection(deg)}deg)">${arrowPath(ink)}</svg>`}
           <span class="wc-val" style="color:${ink}">${windText(s, 0)}</span>
         </span>
       </td>`;
