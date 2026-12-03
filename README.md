@@ -191,7 +191,9 @@ On an 8 GB card, `aurora-1.5-6h-lowres` runs the same checkpoint at 0.5° in
 bfloat16 (about 6.3 GB peak) and interpolates the result back to 0.25° for the
 map. After the first IFS download a one-day run takes a couple of minutes; it is
 an approximate forecast, noticeably smoother than the full engine, and not a
-replacement for running 0.25° on a larger GPU.
+replacement for running 0.25° on a larger GPU. A day-1 hindcast puts it worse
+than persistence on all four headline fields; see [docs/ACCURACY.md](docs/ACCURACY.md)
+(section 7) for the measured numbers.
 
 The preview needs no weights, so a plain `docker compose pull && docker compose up -d`
 is enough to start the stack without the 4.8 GB weight download; the startup

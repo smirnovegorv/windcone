@@ -183,12 +183,16 @@ the same area weighting. The IFS forecast baseline was recomputed with the same
 code and reproduces the published IFS row (0.776 vs 0.78 K, 0.652 vs 0.65 hPa,
 0.978 vs 0.98 m/s, 0.919 vs 0.92 K), so the comparison pipeline is sound.
 
-| Quantity | Full Aurora (0.25°) | IFS f024 | **Lowres (0.5°)** |
-|---|---|---|---|
-| Temperature at 2 m | 0.94 K | 0.78 K | **3.30 K** |
-| Pressure | 0.57 hPa | 0.65 hPa | **6.30 hPa** |
-| Wind at 10 m | 0.95 m/s | 0.98 m/s | **4.23 m/s** |
-| Dew point | 1.12 K | 0.92 K | **3.26 K** |
+| Quantity | Full Aurora (0.25°) | IFS f024 | **Lowres (0.5°)** | Persistence |
+|---|---|---|---|---|
+| Temperature at 2 m | 0.94 K | 0.78 K | **3.30 K** | 2.08 K |
+| Pressure | 0.57 hPa | 0.65 hPa | **6.30 hPa** | 5.73 hPa |
+| Wind at 10 m | 0.95 m/s | 0.98 m/s | **4.23 m/s** | 3.01 m/s |
+| Dew point | 1.12 K | 0.92 K | **3.26 K** | 2.98 K |
+
+Persistence here means repeating the IFS analysis at the start; it is the "no
+forecast" baseline, computed on the same grid and with the same weighting. The
+lowres mode is worse than persistence on all four quantities.
 
 The lowres run is not merely a little smoother: it is about 3.5 times worse on
 temperature and about 11 times worse on pressure. Its bias is also much larger
@@ -210,8 +214,9 @@ comparable. On that reconstruction the lowres temperature RMSE is 6.21 K with a
 The conclusion is unambiguous: **0.5° is a visualisation compromise, not an
 accuracy-preserving way to run Aurora on 8 GB.** The model was trained on the
 0.25° grid; resampling its initial state and static fields moves it out of the
-distribution it learned. For quantitative forecasts, use the full 0.25° engine
-on a 16 GB or larger GPU.
+distribution it learned. It is worse than persistence at day 1, so it has
+negative skill and does not correspond to any historical NWP level. For
+quantitative forecasts, use the full 0.25° engine on a 16 GB or larger GPU.
 
 ## 8. What follows from this
 
