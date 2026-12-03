@@ -28,9 +28,10 @@ itself, independent of the wrapper and the interface.
 | Coverage | the whole planet, 720 × 1440 grid (~28 km) |
 | Cost | **3 minutes** on one RTX 5070 Ti; peak 20.8 GB, i.e. the model does not fit in 16 GB and part of it is computed through host memory |
 
-This measured the full 0.25° engine. `aurora-1.5-6h-lowres` is a separate,
-approximate 0.5° execution for 8 GB cards; its skill has not been validated in
-this report and it should not be read as equivalent to the numbers below.
+This measured the full 0.25° engine. Section 9 repeats the global part of the
+experiment with `aurora-1.5-6h-lowres`: the approximate 0.5° execution for 8 GB
+cards is substantially worse and should not be read as equivalent to the numbers
+below.
 
 Three different references were used, so as not to fool ourselves:
 
@@ -170,7 +171,49 @@ forecast correctly.
 
 ---
 
-## 7. What follows from this
+## 7. Low-resolution mode: measured, not assumed
+
+`aurora-1.5-6h-lowres` exists for 8 GB cards. It runs the same checkpoint at
+0.5° in bfloat16 and interpolates the result back to 0.25°. Does that preserve
+the skill above?
+
+I repeated the global part of the experiment with the same start (2026-12-01
+06 UTC), the same +24 h verification time, the same IFS analysis reference and
+the same area weighting. The IFS forecast baseline was recomputed with the same
+code and reproduces the published IFS row (0.776 vs 0.78 K, 0.652 vs 0.65 hPa,
+0.978 vs 0.98 m/s, 0.919 vs 0.92 K), so the comparison pipeline is sound.
+
+| Quantity | Full Aurora (0.25°) | IFS f024 | **Lowres (0.5°)** |
+|---|---|---|---|
+| Temperature at 2 m | 0.94 K | 0.78 K | **3.30 K** |
+| Pressure | 0.57 hPa | 0.65 hPa | **6.30 hPa** |
+| Wind at 10 m | 0.95 m/s | 0.98 m/s | **4.23 m/s** |
+| Dew point | 1.12 K | 0.92 K | **3.26 K** |
+
+The lowres run is not merely a little smoother: it is about 3.5 times worse on
+temperature and about 11 times worse on pressure. Its bias is also much larger
+than the full model's: T2m −0.81 K, MSLP +1.16 hPa, wind −2.96 m/s, dew point
++0.36 K. The run used four six-hour steps, took about a minute after the IFS
+cache was warm, and produced a 1.49 GB artifact.
+
+A float32 control run with autocast disabled gave essentially the same global
+errors (3.30 K / 6.38 hPa / 4.32 m/s / 3.33 K), so bfloat16 is not the cause:
+the loss comes from running the 0.25° model at 0.5°.
+
+The original station table cannot be reproduced exactly: the raw METAR extract
+and the experiment scripts are not in this repository. Using hourly METAR from
+Iowa State ASOS for the same 11 airports, the IFS baseline comes out at 2.96 K
+rather than the published 1.29 K, so the station numbers are not directly
+comparable. On that reconstruction the lowres temperature RMSE is 6.21 K with a
+−4.97 K bias. Treat this as indicative, not as a second published table.
+
+The conclusion is unambiguous: **0.5° is a visualisation compromise, not an
+accuracy-preserving way to run Aurora on 8 GB.** The model was trained on the
+0.25° grid; resampling its initial state and static fields moves it out of the
+distribution it learned. For quantitative forecasts, use the full 0.25° engine
+on a 16 GB or larger GPU.
+
+## 8. What follows from this
 
 **Yes, it predicts — and for a local run on a single GPU this is surprisingly good.**
 On pressure and wind the model competes with ECMWF; on temperature it is 0.16 K behind on
@@ -190,7 +233,7 @@ What it does **not** do, and what to keep in mind:
 
 ---
 
-## 8. Where to look next
+## 9. Where to look next
 
 | File | What is inside |
 |---|---|
