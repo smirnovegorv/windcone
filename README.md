@@ -37,11 +37,14 @@ By running a single command (see Quickstart section below) you get:
 
 ## Requirements
 
-- for Aurora: an NVIDIA GPU with 16 GB of VRAM. Aurora 1.5 needs about 21 GB of
-  GPU-addressable memory, so a 16 GB card works by paging through host memory (a
+- for full Aurora: an NVIDIA GPU with 16 GB of VRAM. Aurora 1.5 needs about 21 GB
+  of GPU-addressable memory, so a 16 GB card works by paging through host memory (a
   few minutes per 6-hour step), and a 12 GB card either pages heavily or stops with
-  `CUDA out of memory`; an 8 GB card is below the minimum;
-- for Aurora: at least 32 GB of system RAM, with Docker Desktop's WSL2 VM
+  `CUDA out of memory`; an 8 GB card is below the minimum for 0.25°;
+- for `aurora-1.5-6h-lowres`: an 8 GB GPU and 8 GB of container RAM. It runs the
+  same checkpoint at 0.5° in bfloat16, so it fits where full Aurora does not, at
+  lower detail;
+- for full Aurora: at least 32 GB of system RAM, with Docker Desktop's WSL2 VM
   given enough of it (Settings → Resources → Memory). Paging happens through
   host memory: on a 16 GB machine the WSL out-of-memory killer stops the app
   during the run; the server refuses Aurora below 12 GB of container RAM or
@@ -62,9 +65,10 @@ By running a single command (see Quickstart section below) you get:
 |---|---|---|---|
 | `persistence` | local Earth2Studio baseline; repeats the initial state | no weights, no GPU | `t2m`, `msl`, `u10m`, `v10m`; cloud cover and precipitation are not offered |
 | `aurora-1.5-6h` | local Earth2Studio ML forecast, 0.25° | 4.8 GB weights, IFS initial conditions, 16 GB GPU / 32 GB RAM | all five layers, 90 variables |
+| `aurora-1.5-6h-lowres` | the same Aurora checkpoint at an approximate 0.5°; bfloat16 | 4.8 GB weights, IFS initial conditions, 8 GB GPU / 8 GB RAM | all five layers, 90 variables, upscaled to 0.25° |
 | `open-meteo-gfs` | Open-Meteo GFS preview, not an ML model | outbound HTTPS only, no GPU or weights | six surface fields on a smoothed 0.25° grid; all five layers |
 
-All three use six-hour steps; the horizon is capped by `WINDCONE_MAX_DAYS`
+All four use six-hour steps; the horizon is capped by `WINDCONE_MAX_DAYS`
 (4 days by default) and by the model itself. The preview reuses the same jobs,
 artifact and tile code as Aurora, so the interface behaves identically.
 
@@ -89,7 +93,9 @@ The script pulls the published images (about 3.7 GB), downloads the Aurora
 weights once (4.8 GB), and starts both containers. Open
 <http://localhost:8080>, choose a horizon and press **Update forecast**. The first
 Aurora forecast takes about 13 minutes on a 16 GB card, while the Open-Meteo
-preview finishes in seconds.
+preview finishes in seconds. On an 8 GB card choose `aurora-1.5-6h-lowres`: it
+takes a couple of minutes for a day, but is an approximation rather than a
+full 0.25° forecast.
 
 | Image | Contents |
 |---|---|
@@ -180,6 +186,12 @@ non-commercial and limited to 600 calls per minute, and one requested coordinate
 counts as one call. The preview's cloud layer is deliberately smooth: the 12°
 grid is interpolated, thin cloud is faded out and dense cloud remains, so it is
 useful for the interface but not a substitute for Aurora's 0.25° field.
+
+On an 8 GB card, `aurora-1.5-6h-lowres` runs the same checkpoint at 0.5° in
+bfloat16 (about 6.3 GB peak) and interpolates the result back to 0.25° for the
+map. After the first IFS download a one-day run takes a couple of minutes; it is
+an approximate forecast, noticeably smoother than the full engine, and not a
+replacement for running 0.25° on a larger GPU.
 
 The preview needs no weights, so a plain `docker compose pull && docker compose up -d`
 is enough to start the stack without the 4.8 GB weight download; the startup
@@ -276,6 +288,7 @@ export WINDCONE_IFS_MIRROR=azure
 | weight download inside it (4.8 GB) | 3–10 min |
 | IFS initial conditions (164 GRIB files, ~75 MB) | 2–3 min from the google mirror |
 | `windcone run --model aurora-1.5-6h --days 1 --source ifs` | 8–13 min on a 16 GB card |
+| `windcone run --model aurora-1.5-6h-lowres --days 1 --source ifs` | 1–3 min after the IFS cache, on an 8 GB card |
 | `windcone run --model open-meteo-gfs --days 1` (first cycle) | a few seconds plus 480 API calls |
 | the same preview run from the cycle cache | ~3 s |
 
@@ -283,15 +296,16 @@ export WINDCONE_IFS_MIRROR=azure
 
 | Step | Expected |
 |---|---|
-| `./scripts/check.sh` | `41 passed` |
-| `windcone models` | three models; only Aurora needs `init` |
+| `./scripts/check.sh` | `47 passed` |
+| `windcone models` | four models; the two Aurora entries share the same weights/`init` |
 | `windcone run --model persistence --days 1` | a `.nc` file with 4 steps |
+| `windcone run --model aurora-1.5-6h-lowres --days 1` | a `.nc` file with 4 steps, upscaled to 0.25° |
 | `windcone run --model open-meteo-gfs --days 1` | a `.nc` file with 4 steps of real GFS fields |
 | `curl localhost:8000/health` | `{"status":"ok","gpu":{...}}` |
 | `curl localhost:8000/v1/runs` | a list with your run |
 | `.../v1/runs/<id>/point?lat=59.85&lon=30.14` | nearest grid point and a series |
 | `.../v1/runs/<id>/tiles/t2m/0/2/2/1.png` | a PNG tile |
-| browser | map; five layers for Aurora/open-meteo-gfs, three for persistence; labelled pressure, wind toggle, slider, point panel |
+| browser | map; five layers for both Aurora modes/open-meteo-gfs, three for persistence; labelled pressure, wind toggle, slider, point panel |
 | RU/EN switch | labels change, and a reload keeps the chosen language |
 | **Update forecast** | dialog with model, cycle, horizon, progress and log |
 | the dialog while it downloads | `downloading IFS: 164 files`, then `N of 164 files · X MB`, with the progress bar moving |
@@ -302,14 +316,14 @@ export WINDCONE_IFS_MIRROR=azure
 | Symptom | Cause | Fix |
 |---|---|---|
 | `ModelNotReady` | weights are not downloaded | `windcone init --model aurora-1.5-6h` |
-| `CUDA out of memory` | Aurora 1.5 needs ~21 GB of GPU-addressable memory | use a 16 GB card, or run `open-meteo-gfs`/`persistence` |
+| `CUDA out of memory` | full Aurora 1.5 needs ~21 GB of GPU-addressable memory | use a 16 GB card, `aurora-1.5-6h-lowres`, or `open-meteo-gfs`/`persistence` |
 | `SourceNotReady` | source not wired or cycle unpublished | `--source ifs`, or wait for the next cycle |
 | `503` from ECMWF | mirror overloaded | `export WINDCONE_IFS_MIRROR=azure` |
 | Open-Meteo `429` | free API limit: 600 weighted calls/minute, one coordinate is one call | wait a minute; the grid is cached per cycle, or use `WINDCONE_OPENMETEO_RES=15`/`20` |
 | Map is grey or empty | WebGL disabled in the browser | enable hardware acceleration |
 | Map is one colour | `persistence` or `synthetic` gives a constant field | run Aurora on IFS or choose `open-meteo-gfs` |
 | `docker compose` sees no GPU | Docker Desktop or the container toolkit is missing | check `nvidia-smi` inside the container |
-| Server restarts during a forecast | Docker/WSL ran out of memory: the app was OOM-killed (`exit 137`) and `restart: unless-stopped` started it again | `docker inspect windcone-app-1 --format "{{.RestartCount}}"`, `wsl -d docker-desktop -- dmesg`, then give Docker Desktop more memory/RAM or run `open-meteo-gfs`/`persistence` |
+| Server restarts during a forecast | Docker/WSL ran out of memory: the app was OOM-killed (`exit 137`) and `restart: unless-stopped` started it again | `docker inspect windcone-app-1 --format "{{.RestartCount}}"`, `wsl -d docker-desktop -- dmesg`, then give Docker Desktop more memory/RAM or run `aurora-1.5-6h-lowres`/`open-meteo-gfs`/`persistence` |
 | Tests fail on import | environment not activated | `source .venv/bin/activate` |
 
 ## Publishing images
@@ -353,7 +367,7 @@ the change we made:
 
 | Who | What we show |
 |---|---|
-| ECMWF IFS open data | `data: ECMWF IFS, © ECMWF, CC BY 4.0 · modified by aurora-1.5-6h`, with links to ECMWF and the licence |
+| ECMWF IFS open data | `data: ECMWF IFS, © ECMWF, CC BY 4.0 · modified by aurora-1.5-6h` (or `aurora-1.5-6h-lowres`), with links to ECMWF and the licence |
 | Open-Meteo (`open-meteo-gfs`) | `weather data by Open-Meteo.com, CC BY 4.0 · interpolated to 0.25°` |
 | Basemap | `© OpenStreetMap contributors`, linked to openstreetmap.org/copyright |
 

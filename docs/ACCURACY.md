@@ -28,6 +28,10 @@ itself, independent of the wrapper and the interface.
 | Coverage | the whole planet, 720 × 1440 grid (~28 km) |
 | Cost | **3 minutes** on one RTX 5070 Ti; peak 20.8 GB, i.e. the model does not fit in 16 GB and part of it is computed through host memory |
 
+This measured the full 0.25° engine. `aurora-1.5-6h-lowres` is a separate,
+approximate 0.5° execution for 8 GB cards; its skill has not been validated in
+this report and it should not be read as equivalent to the numbers below.
+
 Three different references were used, so as not to fool ourselves:
 
 1. **IFS analysis** at the verification time — "what actually happened" according to ECMWF.

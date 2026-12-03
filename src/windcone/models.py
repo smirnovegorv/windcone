@@ -39,6 +39,7 @@ class ModelSpec:
     min_vram_gb: float = 0.0
     source: str = "synthetic"
     provider: str = "earth2studio"
+    native_resolution: float = 0.25
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -52,6 +53,7 @@ class ModelSpec:
             "min_vram_gb": self.min_vram_gb,
             "source": self.source,
             "provider": self.provider,
+            "native_resolution": self.native_resolution,
         }
 
 
@@ -83,6 +85,20 @@ REGISTRY: dict[str, ModelSpec] = {
         min_ram_gb=12.0,
         min_vram_gb=12.0,
         source="ifs",
+    ),
+    "aurora-1.5-6h-lowres": ModelSpec(
+        model_id="aurora-1.5-6h-lowres",
+        cls="AuroraLowRes",
+        step_hours=6,
+        max_days=10,
+        description="Aurora 1.5 at 0.5 deg for 8 GB cards; upsized for the map.",
+        extra="aurora",
+        weights=AURORA_WEIGHTS,
+        weights_dir_name="aurora",
+        min_ram_gb=8.0,
+        min_vram_gb=8.0,
+        source="ifs",
+        native_resolution=0.5,
     ),
     "open-meteo-gfs": ModelSpec(
         model_id="open-meteo-gfs",
@@ -180,6 +196,10 @@ def load_model(model_id: str, weights_dir: str, device: str = "cuda") -> Any:
         raise ModelNotReady(
             f"weights for {model_id} are missing in {path}; run `windcone init --model {model_id}`"
         )
+    if spec.cls == "AuroraLowRes":
+        from .lowres import load_lowres
+
+        return load_lowres(path, device, spec.native_resolution)
     model = Aurora1p5_6h.load_model(Package(str(path)))
     if device == "cuda":
         model = model.to("cuda")

@@ -133,6 +133,10 @@ def run_forecast(spec: JobSpec, settings: Settings, progress: Progress | None = 
         forecast = xr.Dataset({name: xr.DataArray(_to_numpy(var), dims=var.dims,
                                                   coords=var.coords)
                                for name, var in forecast.data_vars.items()})
+        if model_spec.native_resolution > 0.25:
+            from .lowres import upsample
+
+            forecast = upsample(forecast)
         substituted = x.attrs.get("substituted", "")
 
     report("writing", 1.0 - TAIL)
@@ -162,6 +166,7 @@ def run_forecast(spec: JobSpec, settings: Settings, progress: Progress | None = 
         "step_hours": model_spec.step_hours,
         "variables": sorted(forecast.data_vars),
         "source": spec.source,
+        "native_resolution": model_spec.native_resolution,
         "substituted": substituted,
         "attribution": attribution,
         "created_at": created,
