@@ -28,10 +28,9 @@ itself, independent of the wrapper and the interface.
 | Coverage | the whole planet, 720 × 1440 grid (~28 km) |
 | Cost | **3 minutes** on one RTX 5070 Ti; peak 20.8 GB, i.e. the model does not fit in 16 GB and part of it is computed through host memory |
 
-This measured the full 0.25° engine. Section 9 repeats the global part of the
-experiment with `aurora-1.5-6h-lowres`: the approximate 0.5° execution for 8 GB
-cards is substantially worse and should not be read as equivalent to the numbers
-below.
+This measured the full 0.25° engine. Section 7 repeats the global part of the
+experiment with a 0.5° low-resolution variant: it was substantially worse and
+has been removed from the model list.
 
 Three different references were used, so as not to fool ourselves:
 
@@ -173,9 +172,10 @@ forecast correctly.
 
 ## 7. Low-resolution mode: measured, not assumed
 
-`aurora-1.5-6h-lowres` exists for 8 GB cards. It runs the same checkpoint at
-0.5° in bfloat16 and interpolates the result back to 0.25°. Does that preserve
-the skill above?
+`aurora-1.5-6h` was also tested at 0.5°: the same checkpoint in bfloat16, with
+the initial state and static fields resampled and the result interpolated back
+to 0.25°. Does that preserve the skill above? It did not, and the variant was
+removed from the model list.
 
 I repeated the global part of the experiment with the same start (2026-12-01
 06 UTC), the same +24 h verification time, the same IFS analysis reference and
@@ -215,8 +215,9 @@ The conclusion is unambiguous: **0.5° is a visualisation compromise, not an
 accuracy-preserving way to run Aurora on 8 GB.** The model was trained on the
 0.25° grid; resampling its initial state and static fields moves it out of the
 distribution it learned. It is worse than persistence at day 1, so it has
-negative skill and does not correspond to any historical NWP level. For
-quantitative forecasts, use the full 0.25° engine on a 16 GB or larger GPU.
+negative skill and does not correspond to any historical NWP level. The variant
+has been removed from the model list; for quantitative forecasts use the full
+0.25° engine on a 16 GB or larger GPU.
 
 ## 8. What follows from this
 

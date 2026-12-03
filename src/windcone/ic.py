@@ -320,25 +320,7 @@ def from_source(model: Any, source_name: str, init_time: datetime, settings: Set
                              f"({last_error or 'не опубликован'})")
 
     if "lat" in fetched.coords:
-        same_shape = (
-            fetched.sizes["lat"] == template.sizes["lat"]
-            and fetched.sizes["lon"] == template.sizes["lon"]
-        )
-        if not same_shape:
-            # The sources are 0.25° and may include a pole row.  The native
-            # models only need that row dropped; the coarse Aurora variant needs
-            # an actual interpolation to its grid.
-            pole_row = (
-                fetched.sizes["lat"] == template.sizes["lat"] + 1
-                and fetched.sizes["lon"] == template.sizes["lon"]
-            )
-            if pole_row:
-                fetched = fetched.isel(lat=slice(0, template.sizes["lat"]))
-            else:
-                fetched = fetched.interp(
-                    lat=template.coords["lat"].values,
-                    lon=template.coords["lon"].values,
-                )
+        fetched = fetched.isel(lat=slice(0, template.sizes["lat"]))
 
     shape = (1, 1, len(times), len(variables), template.sizes["lat"], template.sizes["lon"])
     data = np.zeros(shape, dtype=np.float32)

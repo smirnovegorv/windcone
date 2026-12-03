@@ -55,11 +55,11 @@ image: `windcone init` downloads them into the data volume.
 
 ## Models
 
-The registry has four entries: the local Earth2Studio engines `persistence`,
-`aurora-1.5-6h` and `aurora-1.5-6h-lowres`, and the `open-meteo-gfs` data
-preview described below. An engine is an Earth2Studio prognostic model. Adding
-one is a single entry in `models.REGISTRY`; the example below would also need
-the matching `EXTRAS` and weights:
+The registry has three entries: the local Earth2Studio engines `persistence`
+and `aurora-1.5-6h`, and the `open-meteo-gfs` data preview described below.
+An engine is an Earth2Studio prognostic model. Adding one is a single entry in
+`models.REGISTRY`; the example below would also need the matching `EXTRAS` and
+weights:
 
 ```python
 "pangu-24h": ModelSpec("pangu-24h", "Pangu24", step_hours=24, max_days=10, ...)
@@ -72,12 +72,9 @@ Models with weights declare `min_ram_gb` and `min_vram_gb`; the API and the
 runner refuse a job when the container RAM or the GPU cannot meet them, so an
 undersized Docker VM fails cleanly instead of being OOM-killed and restarted.
 
-`aurora-1.5-6h-lowres` is the same Aurora checkpoint with a coarse execution
-path: the initial state and the 36 static fields are interpolated to 0.5°, the
-core runs in bfloat16, and the 90 output fields are interpolated back to 0.25°
-before the artifact is written. `native_resolution` in `ModelSpec` drives that
-last step. It needs about 6.3 GB of VRAM and is deliberately approximate; it is
-not a way to get full-resolution Aurora into 8 GB.
+A 0.5° low-resolution experiment was measured and removed: at day 1 it was worse
+than persistence on temperature, pressure, wind and dew point. The measurements
+stay in [ACCURACY.md](ACCURACY.md), section 7.
 
 `open-meteo-gfs` is not an Earth2Studio engine. It is registered with
 `provider="open-meteo"`; the runner branches before `load_model`/`ic.build` and
@@ -93,7 +90,7 @@ coordinate against 600 calls/minute.
 ```
 runs/<run_id>/forecast.nc   dims (time, lat, lon), one data variable per field
 runs/<run_id>/meta.json     job, steps, step_hours, variables, source, created_at,
-                            native_resolution, attribution
+                            attribution
 runs/<run_id>/tiles/        rendered tile cache
 ```
 
