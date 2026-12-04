@@ -28,7 +28,7 @@ itself, independent of the wrapper and the interface.
 | Coverage | the whole planet, 720 × 1440 grid (~28 km) |
 | Cost | **3 minutes** on one RTX 5070 Ti; peak 20.8 GB, i.e. the model does not fit in 16 GB and part of it is computed through host memory |
 
-This measured the full 0.25° engine. Section 7 repeats the global part of the
+This measured the full 0.25° engine. Section 8 repeats the global part of the
 experiment with a 0.5° low-resolution variant: it was substantially worse and
 has been removed from the model list.
 
@@ -170,7 +170,108 @@ forecast correctly.
 
 ---
 
-## 7. Low-resolution mode: measured, not assumed
+## 7. Three days and seven days ahead
+
+The same test, but with a 168-hour forecast: initialised 2026-11-25 06 UTC and verified at
++24, +72, +144 and +168 h. The grid is scored against the IFS analysis; the points are scored
+against METAR from **46 airports** — the six cities above plus more than thirty major hubs on
+every continent. The run took **30 minutes** on the same GPU.
+
+### Grid error (area-weighted)
+
+| Lead | T2m, K | Pressure, hPa | Wind, m/s |
+|---|---|---|---|
+| +24 h (day 1) | 0.91 | 0.63 | 0.99 |
+| +72 h (day 3) | 1.16 | 1.22 | 1.38 |
+| +144 h (day 6) | 1.99 | 4.24 | 2.32 |
+| +168 h (day 7) | **2.25** | **5.94** | **2.71** |
+
+ECMWF's own forecast from the same cycle, for comparison: +24 h — 0.75 / 0.68 / 1.02;
++72 h — 1.04 / 1.29 / 1.56. At three days Aurora is still at IFS level: slightly worse on
+temperature, slightly better on pressure and wind.
+
+### Airport error (46 stations, METAR)
+
+| Day | T2m, K | Pressure, hPa | Wind, m/s | Persistence, K |
+|---|---|---|---|---|
+| 1 | 1.42 | 1.44 | 1.73 | 3.82 |
+| 2 | 1.30 | 1.80 | 1.73 | 4.12 |
+| 3 | 1.52 | 2.27 | 1.90 | 4.74 |
+| 4 | 1.63 | 2.12 | 1.60 | 5.17 |
+| 5 | 1.84 | 3.20 | 1.97 | 5.19 |
+| 6 | 2.61 | 5.23 | 2.59 | 5.31 |
+| 7 | 2.74 | 6.02 | 2.25 | 4.97 |
+
+![Error growth with lead time](images/skill_decay.png)
+
+**What this says.** The intuition that "from about day four accuracy visibly drops" is
+confirmed, with a correction: temperature degrades gently until day five (1.4 → 1.8 K) and
+then jumps to 2.6–2.7 K on days six and seven. **Pressure falls apart earlier and harder** —
+1.4 → 6.0 hPa, a factor of four in a week. Pressure, not temperature, is the first thing to
+stop being reliable on long leads. Every point on the curve is still 2–4 times better than
+persistence, so the model never degenerates into repeating yesterday's weather.
+
+### Why the jump at day six
+
+It is not uniform across the planet, and that is visible.
+
+![A week ahead by city](images/week_traces.png)
+
+Dubai, Redmond and Cape Town hold the diurnal cycle for all seven days. Moscow and Saint
+Petersburg begin to "warm" from day five: by day seven the model shows around 0 °C where the
+airports measured −6…−1 °C. This is not a global drift but a **missed cold outbreak over
+Europe**: at +168 h Rome was 8.1 K too warm, Moscow 5.6–7.1 K, Warsaw 5.5 K, Saint
+Petersburg 5.1 K. Sydney, Seoul and Singapore erred the other way, 4–5 K too cold.
+
+![Error on day seven](images/day7_map.png)
+
+The day-7 error map shows the same structure: about 1 K in the tropics and over the oceans,
+2–3 K in mid-latitudes, up to 8 K in the Arctic. The global average stays modest (2.25 K)
+because the large misses cover a small fraction of the area.
+
+### By city, temperature error (day 1 / 3 / 7)
+
+| City | Day 1 | Day 3 | Day 7 |
+|---|---|---|---|
+| Saint Petersburg | 0.60 | 1.11 | **4.54** |
+| Moscow | 0.37 | 0.60 | **3.73** |
+| Dubai | 0.61 | 1.13 | 1.44 |
+| Redmond | 2.66 | 0.68 | 1.53 |
+| Sydney | 1.19 | 0.83 | **4.42** |
+| Cape Town | 0.33 | 1.68 | 2.33 |
+
+### Aurora against ECMWF at the same lead times
+
+![Aurora and IFS over one week](images/week_compare.png)
+
+| Day | METAR, °C (n) | T2m, K: Aurora | T2m, K: IFS | Pressure, hPa: Aurora | Pressure, hPa: IFS | Wind, m/s: Aurora | Wind, m/s: IFS |
+|---|---|---|---|---|---|---|---|
+| 1 | 11.6 (44) | **1.17** | 1.71 | **1.41** | 1.62 | **1.70** | 1.80 |
+| 2 | 11.5 (45) | **1.26** | 1.78 | **1.68** | 1.81 | **1.85** | 1.96 |
+| 3 | 11.6 (45) | **1.79** | 2.14 | **2.43** | 2.51 | **2.09** | 2.20 |
+| 4 | 11.5 (46) | **1.57** | 2.09 | **2.13** | 2.45 | **1.69** | 2.03 |
+| 5 | 11.9 (46) | **1.95** | 2.19 | 4.08 | **3.17** | 2.57 | **1.72** |
+| 6 | 11.9 (45) | 3.07 | **2.83** | 5.42 | **3.64** | 3.27 | **2.64** |
+| 7 | 11.8 (46) | **3.07** | 3.28 | 6.26 | **4.65** | **1.89** | 2.17 |
+
+Bold marks the better of the two. The METAR column is the mean observed temperature at the same
+46 airports, with the number of comparisons in brackets.
+
+What it shows:
+
+- **Through day four Aurora is not worse than IFS on any of the three fields**, and clearly
+  better on temperature: 1.17 against 1.71 K on day one.
+- **Day five is the turning point.** The temperature lines converge and then both climb.
+- **Pressure is the one field where IFS clearly pulls ahead:** 3.17 against 4.08 hPa on day
+  five and 4.65 against 6.26 on day seven. By the end of the week the physical model holds the
+  pressure field about a third more accurately.
+- **Aurora keeps the edge on wind almost all week**, except on day six.
+
+One caveat: IFS is taken from the **00 UTC** cycle, because the 06 UTC cycle that Aurora started
+from only publishes forecasts out to 90 hours. The lead times are identical (24…168 h) while the
+valid times sit six hours apart, so the METAR column refers to Aurora's verification time (06 UTC).
+
+## 8. Low-resolution mode: measured, not assumed
 
 `aurora-1.5-6h` was also tested at 0.5°: the same checkpoint in bfloat16, with
 the initial state and static fields resampled and the result interpolated back
@@ -219,11 +320,18 @@ negative skill and does not correspond to any historical NWP level. The variant
 has been removed from the model list; for quantitative forecasts use the full
 0.25° engine on a 16 GB or larger GPU.
 
-## 8. What follows from this
+## 9. What follows from this
 
 **Yes, it predicts — and for a local run on a single GPU this is surprisingly good.**
 On pressure and wind the model competes with ECMWF; on temperature it is 0.16 K behind on
-the planetary average. Three minutes for a day across the whole Earth.
+the planetary average. Three minutes for a day across the whole Earth, half an hour for a week.
+
+**How far ahead it is worth looking.** A day and three days are essentially ECMWF level. Day
+five is still usable: 1.8 K on temperature, 3.2 hPa on pressure. From day six it enters what
+forecasters call the ensemble regime: 2.6–2.7 K and 6 hPa, plus regional failures of 5–8 K
+when the model misreads a large synoptic pattern — here, a cold outbreak over Europe. Good
+enough for "should I take an umbrella on Wednesday", not good enough for "will the frost hit
+at the weekend".
 
 What it does **not** do, and what to keep in mind:
 
@@ -231,19 +339,25 @@ What it does **not** do, and what to keep in mind:
 - **It is not for storm warnings** — that is the job of national weather services.
 - **It is weak in polar latitudes** and along coastlines.
 - **It cannot resolve anything smaller than a 28 km cell** — valleys, slopes, urban heat islands.
-- **One date is not statistics.** Here there are 11 airports and 44 comparisons; serious
-  conclusions need dozens of consecutive days. This is an illustration, not an error climatology.
+- **On long leads, pressure is less reliable than temperature** — treat it with care from day four.
+- **One date is not statistics.** Here there are 46 airports, 1277 comparisons and one week of
+  weather; serious conclusions need dozens of consecutive days. This is an illustration, not an
+  error climatology.
 - **The reference is not perfect either.** The ECMWF analysis is the best available
   description of the atmosphere, but not the final truth; that is why part of the evidence
   is duplicated with independent airport measurements.
 
 ---
 
-## 9. Where to look next
+## 10. Where to look next
 
 | File | What is inside |
 |---|---|
 | [`images/skill_matrix.png`](images/skill_matrix.png) | the "accuracy traffic light": city × variable, where it hits and where it misses |
+| [`images/skill_decay.png`](images/skill_decay.png) | error growth from day 1 to day 7 |
+| [`images/week_compare.png`](images/week_compare.png) | Aurora against IFS, day by day |
+| [`images/week_traces.png`](images/week_traces.png) | a week of forecasts against measurements in the six cities |
+| [`images/day7_map.png`](images/day7_map.png) | the day-7 error field and its zonal profile |
 | [`ARCHITECTURE.md`](ARCHITECTURE.md) | how windcone is built: layers, models, initial conditions |
 
 Raw data and the full report with the methodology (`REPORT.md`, `points_verification.csv`,
